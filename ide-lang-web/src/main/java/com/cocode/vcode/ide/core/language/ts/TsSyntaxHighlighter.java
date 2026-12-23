@@ -79,6 +79,6 @@ public class TsSyntaxHighlighter extends JsSyntaxHighlighter {
 
     @Override
     protected boolean isTypeIdentifier(CharSequence cs, int start, int end) {
-        return JsKeywords.TS_UTILITY_TYPES.contains(cs.subSequence(start, end).toString());
+        return JsKeywords.isTsUtilityType(cs.subSequence(start, end).toString());
     }
 }

@@ -705,7 +705,7 @@ public final class JsContextScanner {
             }
         }
 
-        // Type assertion or heritage keywords ('as', 'is', 'extends', 'implements')
+        // Type assertion or heritage keywords ('as', 'is', 'extends', 'implements', 'satisfies', 'keyof', 'infer', 'asserts', 'readonly')
         int wordEnd = idx + 1;
         int wordStart = idx;
         while (wordStart >= 0 && Character.isJavaIdentifierPart(text.charAt(wordStart))) {
@@ -714,8 +714,19 @@ public final class JsContextScanner {
         wordStart++;
         if (wordStart < wordEnd) {
             String prevWord = text.substring(wordStart, wordEnd);
-            if ("as".equals(prevWord) || "is".equals(prevWord) ||
-                    "extends".equals(prevWord) || "implements".equals(prevWord)) {
+            if ("as".equals(prevWord) || "is".equals(prevWord)
+                    || "extends".equals(prevWord) || "implements".equals(prevWord)
+                    || "satisfies".equals(prevWord) || "keyof".equals(prevWord)
+                    || "infer".equals(prevWord) || "asserts".equals(prevWord)) {
+                return true;
+            }
+            // 'readonly' in type position (e.g. ': readonly ', 'type T = readonly ', '<readonly ')
+            if ("readonly".equals(prevWord) && isPrecededByTypeContextToken(text, wordStart)) {
+                return true;
+            }
+            // 'typeof' is only a type-query operator when preceded by a type-context token,
+            // never in runtime expressions such as 'if (typeof x === "string")' or 'const t = typeof foo'.
+            if ("typeof".equals(prevWord) && isPrecededByTypeContextToken(text, wordStart)) {
                 return true;
             }
         }
@@ -745,6 +756,78 @@ public final class JsContextScanner {
             return true;
         }
 
+        return false;
+    }
+
+    private static boolean isPrecededByTypeContextToken(String text, int tokenStart) {
+        int pre = tokenStart - 1;
+        while (pre >= 0 && Character.isWhitespace(text.charAt(pre))) {
+            pre--;
+        }
+        if (pre < 0) return false;
+        char c = text.charAt(pre);
+        if (c == ':' || c == '<' || c == '|' || c == '&') {
+            return true;
+        }
+        if (c == '=') {
+            int lineStart = pre;
+            while (lineStart > 0 && text.charAt(lineStart - 1) != '\n' && text.charAt(lineStart - 1) != ';') {
+                lineStart--;
+            }
+            String stmt = text.substring(lineStart, pre).trim();
+            return stmt.matches(".*\\btype\\s+[A-Za-z0-9_$]+(\\s*<[^>]*>)?\\s*");
+        }
+        if (c == ',' || c == '(' || c == '[') {
+            return isInsideTypeDelimiterContext(text, pre);
+        }
+        int wEnd = pre + 1;
+        int wStart = pre;
+        while (wStart >= 0 && Character.isJavaIdentifierPart(text.charAt(wStart))) {
+            wStart--;
+        }
+        wStart++;
+        if (wStart < wEnd) {
+            String prevWord = text.substring(wStart, wEnd);
+            return "as".equals(prevWord) || "satisfies".equals(prevWord)
+                    || "extends".equals(prevWord) || "implements".equals(prevWord)
+                    || "keyof".equals(prevWord);
+        }
+        return false;
+    }
+
+    private static boolean isInsideTypeDelimiterContext(String text, int delimPos) {
+        char delim = text.charAt(delimPos);
+        if (delim == '<') return true;
+        int limit = Math.max(0, delimPos - 500);
+        int angleDepth = 0;
+        int parenDepth = 0;
+        int bracketDepth = 0;
+        for (int j = delimPos - 1; j >= limit; j--) {
+            char ch = text.charAt(j);
+            if (ch == '>') angleDepth++;
+            else if (ch == '<') {
+                if (angleDepth > 0) angleDepth--;
+                else return true;
+            } else if (ch == ')') parenDepth++;
+            else if (ch == '(') {
+                if (parenDepth > 0) parenDepth--;
+            } else if (ch == ']') bracketDepth++;
+            else if (ch == '[') {
+                if (bracketDepth > 0) bracketDepth--;
+                else {
+                    int pre = j - 1;
+                    while (pre >= limit && Character.isWhitespace(text.charAt(pre))) pre--;
+                    if (pre >= limit && (text.charAt(pre) == ':' || text.charAt(pre) == '=' || text.charAt(pre) == '<'
+                            || text.charAt(pre) == '|' || text.charAt(pre) == '&')) {
+                        return true;
+                    }
+                }
+            } else if (ch == ':' && parenDepth == 0 && bracketDepth == 0 && angleDepth == 0) {
+                return true;
+            } else if (ch == ';' || ch == '{' || ch == '}') {
+                break;
+            }
+        }
         return false;
     }
 

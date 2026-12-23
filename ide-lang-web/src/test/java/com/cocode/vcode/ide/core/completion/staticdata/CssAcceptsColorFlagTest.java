@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.io.BufferedReader;
@@ -42,6 +43,12 @@ public class CssAcceptsColorFlagTest {
             "accent-color",
             "scrollbar-color"
     };
+
+    @Before
+    public void setUp() {
+        StaticCompletionLoader.resetForTest();
+        StaticAssetReader.resetForTest();
+    }
 
     @After
     public void cleanup() {

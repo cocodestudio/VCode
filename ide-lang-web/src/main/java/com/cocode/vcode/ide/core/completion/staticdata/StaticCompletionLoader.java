@@ -55,6 +55,7 @@ public final class StaticCompletionLoader {
     public static final String CSS_COLORS_ASSET = "completions/css_colors.json";
     public static final String JSON_SCHEMAS_ASSET = "data/json_schemas.json";
     public static final String MARKDOWN_DATA_ASSET = "data/markdown.json";
+    public static final String TS_DATA_ASSET = "data/typescript.json";
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
@@ -71,6 +72,7 @@ public final class StaticCompletionLoader {
     private static volatile JsDocSpec jsDocSpecificationCache;
     private static volatile JsonSchemaSpec jsonSchemaSpecCache;
     private static volatile MarkdownSpec markdownSpecCache;
+    private static volatile TsSpecification tsSpecCache;
 
     // --- Cached raw static state ---
     private static volatile StaticCompletionItem[] jsKeywordsCache;
@@ -712,6 +714,25 @@ public final class StaticCompletionLoader {
         }
     }
 
+    public static TsSpecification getTsSpecification() {
+        TsSpecification cached = tsSpecCache;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (lock) {
+            if (tsSpecCache == null) {
+                try {
+                    String json = StaticAssetReader.readAsset(TS_DATA_ASSET);
+                    tsSpecCache = TsSpecification.fromJson(json);
+                } catch (Exception e) {
+                    IdeLogger.Global.w("StaticCompletionLoader", "Failed to load " + TS_DATA_ASSET, e);
+                    tsSpecCache = TsSpecification.EMPTY;
+                }
+            }
+            return tsSpecCache;
+        }
+    }
+
     public static Map<String, List<CompletionItem>> getJsonSchemaKeysMap() {
         if (jsonSchemaKeysMapCache == null) {
             JsonSchemaSpec spec = getJsonSchemaSpec();
@@ -830,6 +851,7 @@ public final class StaticCompletionLoader {
         getJsonSchemaKeysMap();
         getJsDocSpecification();
         getMarkdownSpec();
+        getTsSpecification();
 
         com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine.loadBuiltinTypeTable();
 
@@ -851,6 +873,7 @@ public final class StaticCompletionLoader {
         jsDocSpecificationCache = null;
         jsonSchemaSpecCache = null;
         markdownSpecCache = null;
+        tsSpecCache = null;
 
         jsKeywordsCache = null;
         htmlTagsCache = null;

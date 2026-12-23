@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.language.ts;
 
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.completion.staticdata.TsSpecification;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
@@ -19,32 +21,25 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Autocomplete engine for TypeScript and TSX files.
  *
- * Handles type annotation completions (primitive types, utility types, and local/project symbols)
- * in type positions such as variable annotations, generic arguments, unions, and type aliases,
+ * Backed by {@link TsSpecification} loaded from {@code data/typescript.json} for type-position
+ * primitives, utility types, built-in/DOM types, keywords, and comment/triple-slash directives,
  * while delegating member accesses and standard JS expressions to {@link JsAutoCompleteEngine}.
  */
 public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
-    private static final String[] TS_PRIMITIVES = {
-            "string", "number", "boolean", "any", "unknown", "void", "never",
-            "object", "symbol", "bigint", "null", "undefined"
-    };
-
-    private static final String[] TS_UTILITY_TYPES = {
-            "Array", "Promise", "Record", "Partial", "Readonly", "Required",
-            "Pick", "Omit", "Exclude", "Extract", "NonNullable", "ReturnType",
-            "InstanceType", "Parameters", "Map", "Set", "Date", "RegExp",
-            "Function", "Error", "HTMLElement", "Element", "Node", "Document",
-            "Event", "MouseEvent", "KeyboardEvent", "TouchEvent", "FocusEvent",
-            "PointerEvent", "Response", "Request", "Headers", "FormData", "URL",
-            "URLSearchParams"
-    };
+    private static final Pattern TRIPLE_SLASH_DIRECTIVE_PATTERN =
+            Pattern.compile("^\\s*///\\s*(?:<[^\\n>]*)?$");
+    private static final Pattern COMMENT_TS_DIRECTIVE_PATTERN =
+            Pattern.compile("^\\s*//\\s*(@(?:ts[a-z-]*)?)$");
 
     public TsAutoCompleteEngine() {
         super();
@@ -93,8 +88,14 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
             ctx = CstContextResolver.resolveJsContextFromLease(lease, fullText, cursorPos, true);
         }
 
-        // 1. Suppress inside regular string literals and comments
+        // 1. Offer TS comment/triple-slash directives inside matching line comments; suppress all others
         if (ctx.type == JsContextScanner.ContextType.STRING_OR_COMMENT) {
+            if (ctx.isInsideComment) {
+                List<CompletionItem> directives = getDirectiveSuggestions(fullText, cursorPos);
+                if (!directives.isEmpty()) {
+                    return directives;
+                }
+            }
             return Collections.emptyList();
         }
 
@@ -162,27 +163,48 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         List<CompletionItem> base = super.getSuggestions(fullText, cursorPos, requestContext);
         if (ctx.word.isEmpty()) return base;
 
-        List<CompletionItem> tsItems = new ArrayList<>();
-        String lower = ctx.word.toLowerCase();
-        for (String kw : JsKeywords.TS_KEYWORDS) {
-            if (kw.startsWith(lower)) {
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        List<CompletionItem> tsCandidates = new ArrayList<>();
+        if (tsSpec != null && !tsSpec.isEmpty()) {
+            for (TsSpecification.KeywordEntry entry : tsSpec.keywords) {
+                CompletionItem item = new CompletionItem(entry.name, entry.name, "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(item, "js.keyword");
+                if (!entry.description.isEmpty()) {
+                    item.setDocumentation(TsSpecification.formatKeywordMarkdown(entry));
+                }
+                item.setProximityBoost(80);
+                item.setReplaceLength(ctx.word.length());
+                tsCandidates.add(item);
+            }
+        } else {
+            for (String kw : JsKeywords.TS_KEYWORDS) {
                 CompletionItem item = new CompletionItem(kw, kw, "", CompletionItem.Type.KEYWORD, 0);
                 CompletionPresentationNormalizer.applyKind(item, "js.keyword");
-                item.setSortScore(100);
+                item.setProximityBoost(80);
                 item.setReplaceLength(ctx.word.length());
-                tsItems.add(item);
+                tsCandidates.add(item);
             }
         }
 
-        tsItems.addAll(base);
+        List<CompletionItem> rankedTsItems = CompletionRanker.filterAndRank(tsCandidates, ctx.word, MAX_SUGGESTIONS);
         Map<String, CompletionItem> dedup = new LinkedHashMap<>();
-        for (CompletionItem ci : tsItems) {
+        for (CompletionItem ci : rankedTsItems) {
+            if (ci.getLabel() != null) {
+                dedup.put(ci.getLabel(), ci);
+            }
+        }
+        for (CompletionItem ci : base) {
             if (ci.getLabel() == null) continue;
             CompletionItem existing = dedup.get(ci.getLabel());
             if (existing == null) {
                 dedup.put(ci.getLabel(), ci);
             } else if (existing.getType() == CompletionItem.Type.KEYWORD) {
                 if (ci.getType() == CompletionItem.Type.VALUE) {
+                    dedup.put(ci.getLabel(), ci);
+                } else if (ci.getType() == CompletionItem.Type.SNIPPET || ci.getSortScore() > existing.getSortScore()) {
+                    if (ci.getDocumentation() == null || ci.getDocumentation().isEmpty()) {
+                        ci.setDocumentation(existing.getDocumentation());
+                    }
                     dedup.put(ci.getLabel(), ci);
                 }
             } else if (ci.getSortScore() > existing.getSortScore()) {
@@ -200,6 +222,69 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
      */
     public static boolean isTypeAnnotationPosition(String text, int cursorPos, String word) {
         return JsContextScanner.isTypeAnnotationPosition(text, cursorPos, word);
+    }
+
+    private List<CompletionItem> getDirectiveSuggestions(String fullText, int cursorPos) {
+        int lineStart = cursorPos;
+        while (lineStart > 0 && fullText.charAt(lineStart - 1) != '\n' && fullText.charAt(lineStart - 1) != '\r') {
+            lineStart--;
+        }
+        String lineBefore = fullText.substring(lineStart, cursorPos);
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        if (tsSpec == null || tsSpec.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        if (TRIPLE_SLASH_DIRECTIVE_PATTERN.matcher(lineBefore).matches()) {
+            int tripleSlashStart = lineBefore.indexOf("///");
+            int replaceLen = Math.max(0, lineBefore.length() - tripleSlashStart);
+            int replaceAfterLen = 0;
+            if (cursorPos < fullText.length()) {
+                char next = fullText.charAt(cursorPos);
+                if (next == '>') {
+                    replaceAfterLen = 1;
+                } else if (next == '/' && cursorPos + 1 < fullText.length() && fullText.charAt(cursorPos + 1) == '>') {
+                    replaceAfterLen = 2;
+                }
+            }
+            List<CompletionItem> items = new ArrayList<>();
+            for (TsSpecification.DirectiveEntry entry : tsSpec.directives) {
+                if (!"tripleSlash".equals(entry.kind)) continue;
+                CompletionItem ci = new CompletionItem(entry.name, entry.snippet, "directive", CompletionItem.Type.SNIPPET, 0);
+                ci.setSnippet(true);
+                ci.setFilterText(entry.name);
+                ci.setDocumentation(TsSpecification.formatDirectiveMarkdown(entry));
+                CompletionPresentationNormalizer.applyKind(ci, "ts.directive");
+                ci.setProximityBoost(120);
+                ci.setReplaceLength(replaceLen);
+                ci.setReplaceAfterLength(replaceAfterLen);
+                items.add(ci);
+            }
+            return items;
+        }
+
+        Matcher commentMatcher = COMMENT_TS_DIRECTIVE_PATTERN.matcher(lineBefore);
+        if (commentMatcher.matches()) {
+            String typed = commentMatcher.group(1);
+            String lowerTyped = typed.toLowerCase(Locale.ROOT);
+            List<CompletionItem> items = new ArrayList<>();
+            for (TsSpecification.DirectiveEntry entry : tsSpec.directives) {
+                if (!"comment".equals(entry.kind)) continue;
+                if (!entry.name.toLowerCase(Locale.ROOT).startsWith(lowerTyped)) continue;
+                CompletionItem ci = new CompletionItem(entry.name, entry.snippet, "directive", CompletionItem.Type.SNIPPET, 0);
+                ci.setSnippet(true);
+                ci.setFilterText(entry.name);
+                ci.setDocumentation(TsSpecification.formatDirectiveMarkdown(entry));
+                CompletionPresentationNormalizer.applyKind(ci, "ts.directive");
+                ci.setProximityBoost("@ts-ignore".equals(entry.name) ? 110 : 120);
+                ci.setReplaceLength(typed.length());
+                items.add(ci);
+            }
+            CompletionRanker.sortByRank(items);
+            return items;
+        }
+
+        return Collections.emptyList();
     }
 
     private List<CompletionItem> getTypeAnnotationSuggestions(String fullText, int cursorPos, String word) {
@@ -220,7 +305,7 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
                                         (type == JsSyntaxTree.N_TYPE_ALIAS ? "js.type" : "js.class"));
                         CompletionItem ci = new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0);
                         CompletionPresentationNormalizer.applyKind(ci, kindKey);
-                        ci.setSortScore(100);
+                        ci.setProximityBoost(160);
                         ci.setReplaceLength(word.length());
                         items.put(name, ci);
                     }
@@ -235,41 +320,59 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
                 if (cls != null && !cls.isEmpty() && !items.containsKey(cls)) {
                     CompletionItem ci = new CompletionItem(cls, cls, "", CompletionItem.Type.VALUE, 0);
                     CompletionPresentationNormalizer.applyKind(ci, "js.type");
-                    ci.setSortScore(90);
+                    ci.setProximityBoost(120);
                     ci.setReplaceLength(word.length());
                     items.put(cls, ci);
                 }
             }
         }
 
-        // Built-in primitives
-        for (String prim : TS_PRIMITIVES) {
-            if (!items.containsKey(prim)) {
-                CompletionItem ci = new CompletionItem(prim, prim, "", CompletionItem.Type.KEYWORD, 0);
-                CompletionPresentationNormalizer.applyKind(ci, "ts.primitive");
-                ci.setSortScore(80);
-                ci.setReplaceLength(word.length());
-                items.put(prim, ci);
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        if (tsSpec != null && !tsSpec.isEmpty()) {
+            // Built-in primitives
+            for (TsSpecification.PrimitiveTypeEntry prim : tsSpec.primitiveTypes) {
+                if (!items.containsKey(prim.name)) {
+                    CompletionItem ci = new CompletionItem(prim.name, prim.name, prim.detail, CompletionItem.Type.KEYWORD, 0);
+                    CompletionPresentationNormalizer.applyKind(ci, "ts.primitive");
+                    ci.setDocumentation(TsSpecification.formatPrimitiveMarkdown(prim));
+                    ci.setProximityBoost(100);
+                    ci.setReplaceLength(word.length());
+                    items.put(prim.name, ci);
+                }
             }
-        }
 
-        // Utility and DOM types
-        for (String util : TS_UTILITY_TYPES) {
-            if (!items.containsKey(util)) {
-                CompletionItem ci = new CompletionItem(util, util, "", CompletionItem.Type.BUILTIN, 0);
-                CompletionPresentationNormalizer.applyKind(ci, "ts.utility");
-                ci.setSortScore(70);
-                ci.setReplaceLength(word.length());
-                items.put(util, ci);
+            // Utility types with TextMate generic snippet templates
+            for (TsSpecification.UtilityTypeEntry util : tsSpec.utilityTypes) {
+                if (!items.containsKey(util.name)) {
+                    CompletionItem ci = new CompletionItem(util.name, util.snippet, util.signature, CompletionItem.Type.BUILTIN, 0);
+                    ci.setSnippet(true);
+                    CompletionPresentationNormalizer.applyKind(ci, "ts.utility");
+                    ci.setDocumentation(TsSpecification.formatUtilityTypeMarkdown(util));
+                    ci.setProximityBoost(80);
+                    ci.setReplaceLength(word.length());
+                    items.put(util.name, ci);
+                }
+            }
+
+            // Built-in library and DOM types
+            for (TsSpecification.BuiltinTypeEntry builtin : tsSpec.builtinTypes) {
+                if (!items.containsKey(builtin.name)) {
+                    String insertText = builtin.snippet != null ? builtin.snippet : builtin.name;
+                    CompletionItem ci = new CompletionItem(builtin.name, insertText, builtin.detail, CompletionItem.Type.BUILTIN, 0);
+                    if (builtin.snippet != null) {
+                        ci.setSnippet(true);
+                    }
+                    CompletionPresentationNormalizer.applyKind(ci, "js.type");
+                    ci.setDocumentation(TsSpecification.formatBuiltinTypeMarkdown(builtin));
+                    ci.setProximityBoost(60);
+                    ci.setReplaceLength(word.length());
+                    items.put(builtin.name, ci);
+                }
             }
         }
 
         List<CompletionItem> candidateList = new ArrayList<>(items.values());
-        if (word.isEmpty()) {
-            return candidateList.size() > MAX_SUGGESTIONS ? candidateList.subList(0, MAX_SUGGESTIONS) : candidateList;
-        }
-
-        return fuzzyFilter(candidateList, word);
+        return CompletionRanker.filterAndRank(candidateList, word, MAX_SUGGESTIONS);
     }
 
     private List<CompletionItem> getInterfacePropertySuggestions(String fullText, int cursorPos, String word) {
@@ -322,7 +425,8 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
                     String cleanName = pName.endsWith("?") ? pName.substring(0, pName.length() - 1) : pName;
                     if (cleanName.toLowerCase().startsWith(lower)) {
                         String typeAnn = tree.nodeTypeAnn[child];
-                        CompletionItem ci = new CompletionItem(cleanName, cleanName + ": |", "", CompletionItem.Type.VALUE, 0);
+                        CompletionItem ci = new CompletionItem(cleanName, cleanName + ": $0", "", CompletionItem.Type.VALUE, 0);
+                        ci.setSnippet(true);
                         if (typeAnn != null && !typeAnn.isEmpty()) {
                             CompletionPresentationNormalizer.applyInlineAndKind(ci, ": " + typeAnn, "js.property");
                         } else {

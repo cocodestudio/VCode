@@ -1,0 +1,799 @@
+{
+  "version": 1,
+  "language": "typescript",
+  "keywords": [
+    {
+      "name": "abstract",
+      "category": "modifier",
+      "signature": "abstract class Base { abstract run(): void; }",
+      "description": "Declares a base class that cannot be instantiated directly or a member that subclasses must implement.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#abstract-classes-and-members"
+    },
+    {
+      "name": "accessor",
+      "category": "modifier",
+      "signature": "accessor name: string = '';",
+      "description": "Declares an auto-accessor class field backed by a private storage slot with generated getter and setter methods.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-9.html#auto-accessors-in-classes"
+    },
+    {
+      "name": "any",
+      "category": "type",
+      "signature": "let value: any;",
+      "description": "Disables TypeScript type checking for a value, allowing arbitrary property access and assignments.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#any"
+    },
+    {
+      "name": "as",
+      "category": "operator",
+      "signature": "value as TargetType",
+      "description": "Type assertion or const assertion that tells the compiler to treat a value as a specific type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#type-assertions"
+    },
+    {
+      "name": "asserts",
+      "category": "operator",
+      "signature": "function check(val: unknown): asserts val is string",
+      "description": "Marks a function as an assertion function that narrows parameter types for subsequent code after it returns.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-7.html#assertion-functions"
+    },
+    {
+      "name": "bigint",
+      "category": "type",
+      "signature": "let count: bigint = 100n;",
+      "description": "Represents arbitrary-precision integers created with the n suffix or the BigInt constructor.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#less-common-primitives"
+    },
+    {
+      "name": "boolean",
+      "category": "type",
+      "signature": "let ready: boolean = true;",
+      "description": "Represents a logical true or false value in TypeScript type annotations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#the-primitives-string-number-and-boolean"
+    },
+    {
+      "name": "declare",
+      "category": "modifier",
+      "signature": "declare const API_URL: string;",
+      "description": "Informs TypeScript that a symbol exists at runtime (ambient declaration) without emitting JavaScript.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/declaration-files/by-example.html"
+    },
+    {
+      "name": "enum",
+      "category": "declaration",
+      "signature": "enum Direction { Up = 1, Down, Left, Right }",
+      "description": "Defines a set of named constants. Consider const objects with as const when you want zero runtime overhead.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/enums.html"
+    },
+    {
+      "name": "get",
+      "category": "modifier",
+      "signature": "get prop(): Type { return value; }",
+      "description": "Binds an object or class property to a getter function invoked when that property is read.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Functions/get"
+    },
+    {
+      "name": "implements",
+      "category": "declaration",
+      "signature": "class Impl implements Interface {}",
+      "description": "Verifies at compile time that a class satisfies a particular interface or object type contract.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#implements-clauses"
+    },
+    {
+      "name": "infer",
+      "category": "operator",
+      "signature": "T extends Promise<infer U> ? U : T",
+      "description": "Introduces a type variable to be inferred within the extends clause of a conditional type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/conditional-types.html#inferring-within-conditional-types"
+    },
+    {
+      "name": "interface",
+      "category": "declaration",
+      "signature": "interface Name { property: Type; }",
+      "description": "Defines a named object shape contract that can be extended, merged, or implemented by classes.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/interfaces.html"
+    },
+    {
+      "name": "is",
+      "category": "operator",
+      "signature": "function isString(x: unknown): x is string",
+      "description": "Defines a type predicate that narrows a parameter type inside the truthy branch of a conditional.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates"
+    },
+    {
+      "name": "keyof",
+      "category": "operator",
+      "signature": "type Keys = keyof T;",
+      "description": "Produces a union type of the string, number, or symbol literal property keys of an object type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/keyof-types.html"
+    },
+    {
+      "name": "module",
+      "category": "declaration",
+      "signature": "declare module 'pkg-name' {}",
+      "description": "Declares an ambient or legacy internal module scope. Modern TypeScript prefers standard ES modules over internal namespaces.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/namespaces-and-modules.html"
+    },
+    {
+      "name": "namespace",
+      "category": "declaration",
+      "signature": "namespace Utils { export function log() {} }",
+      "description": "Groups related types and values under an internal scope. Modern TypeScript prefers standard ES modules over internal namespaces.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/namespaces.html"
+    },
+    {
+      "name": "never",
+      "category": "type",
+      "signature": "function fail(): never { throw new Error(); }",
+      "description": "Represents values that never occur, such as functions that always throw or exhaustive switch defaults.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#never"
+    },
+    {
+      "name": "number",
+      "category": "type",
+      "signature": "let age: number = 30;",
+      "description": "Represents IEEE 754 double-precision floating-point numbers, including integers and decimals.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#the-primitives-string-number-and-boolean"
+    },
+    {
+      "name": "object",
+      "category": "type",
+      "signature": "let meta: object = {};",
+      "description": "Represents any non-primitive value that is not string, number, bigint, boolean, symbol, null, or undefined.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#object"
+    },
+    {
+      "name": "out",
+      "category": "modifier",
+      "signature": "interface Producer<out T> { make(): T; }",
+      "description": "Marks a generic type parameter as covariant (output-only) for explicit variance annotations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-7.html#optional-variance-annotations-for-type-parameters"
+    },
+    {
+      "name": "override",
+      "category": "modifier",
+      "signature": "override method(): void {}",
+      "description": "Ensures a subclass member explicitly overrides a member with the same name on its base class.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-3.html#override-and-the-noimplicitoverride-flag"
+    },
+    {
+      "name": "private",
+      "category": "modifier",
+      "signature": "private secret: string;",
+      "description": "Restricts access to a class member so it is only visible within the declaring class at compile time.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#private"
+    },
+    {
+      "name": "protected",
+      "category": "modifier",
+      "signature": "protected helper(): void {}",
+      "description": "Restricts access to a class member so it is visible within the declaring class and its subclasses.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#protected"
+    },
+    {
+      "name": "public",
+      "category": "modifier",
+      "signature": "public name: string;",
+      "description": "Explicitly marks a class member as accessible from anywhere, matching default TypeScript visibility.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#public"
+    },
+    {
+      "name": "readonly",
+      "category": "modifier",
+      "signature": "readonly prop: Type;",
+      "description": "Marks a property, array, or tuple as immutable after initialization at compile time.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/objects.html#readonly-properties"
+    },
+    {
+      "name": "satisfies",
+      "category": "operator",
+      "signature": "const cfg = { ... } satisfies Config;",
+      "description": "Validates that an expression matches a type without widening or losing its inferred literal type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-9.html#the-satisfies-operator"
+    },
+    {
+      "name": "set",
+      "category": "modifier",
+      "signature": "set prop(val: Type) { this._val = val; }",
+      "description": "Binds an object or class property to a setter function invoked when that property is assigned.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Functions/set"
+    },
+    {
+      "name": "string",
+      "category": "type",
+      "signature": "let name: string = 'Ada';",
+      "description": "Represents UTF-16 text values in TypeScript type annotations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#the-primitives-string-number-and-boolean"
+    },
+    {
+      "name": "symbol",
+      "category": "type",
+      "signature": "let key: symbol = Symbol('id');",
+      "description": "Represents unique, immutable primitive values often used as object property keys.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/symbols.html"
+    },
+    {
+      "name": "type",
+      "category": "declaration",
+      "signature": "type AliasName = TypeDefinition;",
+      "description": "Creates a named alias for any type, including primitives, unions, intersections, tuples, and mapped types.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#type-aliases"
+    },
+    {
+      "name": "unique",
+      "category": "modifier",
+      "signature": "declare const token: unique symbol;",
+      "description": "Restricts a symbol type to a single unique identity, used with const declarations or static readonly fields.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/symbols.html#unique-symbol"
+    },
+    {
+      "name": "unknown",
+      "category": "type",
+      "signature": "let value: unknown;",
+      "description": "Type-safe counterpart of any; requires narrowing or assertion before performing operations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown"
+    },
+    {
+      "name": "using",
+      "category": "statement",
+      "signature": "using resource = expression;",
+      "description": "Declares a block-scoped disposable resource whose Symbol.dispose method runs automatically on block exit.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-2.html#using-declarations-and-explicit-resource-management"
+    }
+  ],
+  "primitiveTypes": [
+    {
+      "name": "string",
+      "detail": "primitive",
+      "description": "Represents UTF-16 string primitive values in TypeScript annotations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#the-primitives-string-number-and-boolean"
+    },
+    {
+      "name": "number",
+      "detail": "primitive",
+      "description": "Represents IEEE 754 double-precision floating-point numeric values.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#the-primitives-string-number-and-boolean"
+    },
+    {
+      "name": "boolean",
+      "detail": "primitive",
+      "description": "Represents logical true or false primitive values.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#the-primitives-string-number-and-boolean"
+    },
+    {
+      "name": "any",
+      "detail": "top type",
+      "description": "Opts out of type checking for a value, allowing arbitrary operations and assignments.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#any"
+    },
+    {
+      "name": "unknown",
+      "detail": "top type",
+      "description": "Type-safe counterpart of any; requires narrowing or assertion before operations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown"
+    },
+    {
+      "name": "void",
+      "detail": "return type",
+      "description": "Indicates the absence of a meaningful return value from a function.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#void"
+    },
+    {
+      "name": "never",
+      "detail": "bottom type",
+      "description": "Represents values that never occur, such as functions that always throw or unreachable branches.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#never"
+    },
+    {
+      "name": "object",
+      "detail": "non-primitive",
+      "description": "Represents any non-primitive value rather than string, number, bigint, boolean, symbol, null, or undefined.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#object"
+    },
+    {
+      "name": "symbol",
+      "detail": "primitive",
+      "description": "Represents unique and immutable symbol primitive values.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/symbols.html"
+    },
+    {
+      "name": "bigint",
+      "detail": "primitive",
+      "description": "Represents arbitrary-precision integer primitive values.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#less-common-primitives"
+    },
+    {
+      "name": "null",
+      "detail": "primitive",
+      "description": "Represents the intentional absence of any object value.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#null-and-undefined"
+    },
+    {
+      "name": "undefined",
+      "detail": "primitive",
+      "description": "Represents an uninitialized variable or missing property value.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#null-and-undefined"
+    }
+  ],
+  "utilityTypes": [
+    {
+      "name": "Awaited",
+      "snippet": "Awaited<${1:Type}>",
+      "signature": "type Awaited<Type>",
+      "description": "Recursively unwraps Promise-like types to model await expressions and Promise.then callbacks.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#awaitedtype"
+    },
+    {
+      "name": "Partial",
+      "snippet": "Partial<${1:Type}>",
+      "signature": "type Partial<Type>",
+      "description": "Constructs a type with all properties of Type set to optional.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#partialtype"
+    },
+    {
+      "name": "Required",
+      "snippet": "Required<${1:Type}>",
+      "signature": "type Required<Type>",
+      "description": "Constructs a type consisting of all properties of Type set to required.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#requiredtype"
+    },
+    {
+      "name": "Readonly",
+      "snippet": "Readonly<${1:Type}>",
+      "signature": "type Readonly<Type>",
+      "description": "Constructs a type with all properties of Type set to readonly so they cannot be reassigned.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#readonlytype"
+    },
+    {
+      "name": "Record",
+      "snippet": "Record<${1:Keys}, ${2:Type}>",
+      "signature": "type Record<Keys, Type>",
+      "description": "Constructs an object type whose property keys are Keys and whose property values are Type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#recordkeys-type"
+    },
+    {
+      "name": "Pick",
+      "snippet": "Pick<${1:Type}, ${2:Keys}>",
+      "signature": "type Pick<Type, Keys>",
+      "description": "Constructs a type by picking the set of properties Keys from Type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#picktype-keys"
+    },
+    {
+      "name": "Omit",
+      "snippet": "Omit<${1:Type}, ${2:Keys}>",
+      "signature": "type Omit<Type, Keys>",
+      "description": "Constructs a type by picking all properties from Type and then removing Keys.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#omittype-keys"
+    },
+    {
+      "name": "Exclude",
+      "snippet": "Exclude<${1:UnionType}, ${2:ExcludedMembers}>",
+      "signature": "type Exclude<UnionType, ExcludedMembers>",
+      "description": "Constructs a type by excluding from UnionType all union members that are assignable to ExcludedMembers.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#excludeuniontype-excludedmembers"
+    },
+    {
+      "name": "Extract",
+      "snippet": "Extract<${1:Type}, ${2:Union}>",
+      "signature": "type Extract<Type, Union>",
+      "description": "Constructs a type by extracting from Type all union members that are assignable to Union.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#extracttype-union"
+    },
+    {
+      "name": "NonNullable",
+      "snippet": "NonNullable<${1:Type}>",
+      "signature": "type NonNullable<Type>",
+      "description": "Constructs a type by excluding null and undefined from Type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#nonnullabletype"
+    },
+    {
+      "name": "Parameters",
+      "snippet": "Parameters<${1:Type}>",
+      "signature": "type Parameters<Type>",
+      "description": "Constructs a tuple type from the types used in the parameters of a function type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#parameterstype"
+    },
+    {
+      "name": "ConstructorParameters",
+      "snippet": "ConstructorParameters<${1:Type}>",
+      "signature": "type ConstructorParameters<Type>",
+      "description": "Constructs a tuple or array type from the parameter types of a constructor function type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#constructorparameterstype"
+    },
+    {
+      "name": "ReturnType",
+      "snippet": "ReturnType<${1:Type}>",
+      "signature": "type ReturnType<Type>",
+      "description": "Constructs a type consisting of the return type of function type Type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#returntypetype"
+    },
+    {
+      "name": "InstanceType",
+      "snippet": "InstanceType<${1:Type}>",
+      "signature": "type InstanceType<Type>",
+      "description": "Constructs a type consisting of the instance type of a constructor function in Type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#instancetypetype"
+    },
+    {
+      "name": "NoInfer",
+      "snippet": "NoInfer<${1:Type}>",
+      "signature": "type NoInfer<Type>",
+      "description": "Blocks type inference at the wrapped parameter position so other positions determine the generic type.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#noinfertype"
+    },
+    {
+      "name": "ThisParameterType",
+      "snippet": "ThisParameterType<${1:Type}>",
+      "signature": "type ThisParameterType<Type>",
+      "description": "Extracts the type of the this parameter for a function type, or unknown if none is declared.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#thisparametertypetype"
+    },
+    {
+      "name": "OmitThisParameter",
+      "snippet": "OmitThisParameter<${1:Type}>",
+      "signature": "type OmitThisParameter<Type>",
+      "description": "Removes the this parameter from a function type, returning an equivalent signature without this.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#omitthisparametertype"
+    },
+    {
+      "name": "ThisType",
+      "snippet": "ThisType<${1:Type}>",
+      "signature": "interface ThisType<Type>",
+      "description": "Marker interface that serves as a contextual this type for object literal methods when noImplicitThis is enabled.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#thistypetype"
+    },
+    {
+      "name": "Uppercase",
+      "snippet": "Uppercase<${1:StringType}>",
+      "signature": "type Uppercase<StringType>",
+      "description": "Intrinsic string manipulation type that converts each character in a string literal type to uppercase.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html#uppercasestringtype"
+    },
+    {
+      "name": "Lowercase",
+      "snippet": "Lowercase<${1:StringType}>",
+      "signature": "type Lowercase<StringType>",
+      "description": "Intrinsic string manipulation type that converts each character in a string literal type to lowercase.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html#lowercasestringtype"
+    },
+    {
+      "name": "Capitalize",
+      "snippet": "Capitalize<${1:StringType}>",
+      "signature": "type Capitalize<StringType>",
+      "description": "Intrinsic string manipulation type that converts the first character in a string literal type to uppercase.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html#capitalizestringtype"
+    },
+    {
+      "name": "Uncapitalize",
+      "snippet": "Uncapitalize<${1:StringType}>",
+      "signature": "type Uncapitalize<StringType>",
+      "description": "Intrinsic string manipulation type that converts the first character in a string literal type to lowercase.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html#uncapitalizestringtype"
+    }
+  ],
+  "builtinTypes": [
+    {
+      "name": "Array",
+      "snippet": "Array<${1:T}>",
+      "detail": "generic list",
+      "description": "Ordered, mutable collection of elements of type T.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array"
+    },
+    {
+      "name": "Promise",
+      "snippet": "Promise<${1:T}>",
+      "detail": "async result",
+      "description": "Represents the eventual completion or failure of an asynchronous operation producing type T.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise"
+    },
+    {
+      "name": "Map",
+      "snippet": "Map<${1:K}, ${2:V}>",
+      "detail": "key-value map",
+      "description": "Collection of keyed entries preserving insertion order with keys of type K and values of type V.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Map"
+    },
+    {
+      "name": "Set",
+      "snippet": "Set<${1:T}>",
+      "detail": "unique set",
+      "description": "Collection storing unique values of type T in insertion order.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Set"
+    },
+    {
+      "name": "ReadonlyArray",
+      "snippet": "ReadonlyArray<${1:T}>",
+      "detail": "readonly array",
+      "description": "An array whose elements and length cannot be modified after creation.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/objects.html#the-readonlyarray-type"
+    },
+    {
+      "name": "ReadonlyMap",
+      "snippet": "ReadonlyMap<${1:K}, ${2:V}>",
+      "detail": "readonly map",
+      "description": "Read-only view of a Map exposing lookup and iteration methods without mutators.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Map"
+    },
+    {
+      "name": "ReadonlySet",
+      "snippet": "ReadonlySet<${1:T}>",
+      "detail": "readonly set",
+      "description": "Read-only view of a Set exposing membership checks and iteration without mutators.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Set"
+    },
+    {
+      "name": "PromiseLike",
+      "snippet": "PromiseLike<${1:T}>",
+      "detail": "thenable",
+      "description": "Structural interface for any thenable value implementing a compatible then method.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#awaitedtype"
+    },
+    {
+      "name": "ArrayLike",
+      "snippet": "ArrayLike<${1:T}>",
+      "detail": "indexed sequence",
+      "description": "Structural interface for objects with a numeric length property and indexed elements of type T.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/from"
+    },
+    {
+      "name": "Iterable",
+      "snippet": "Iterable<${1:T}>",
+      "detail": "iterable",
+      "description": "Protocol for objects implementing Symbol.iterator to yield values of type T in for-of loops.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Iteration_protocols"
+    },
+    {
+      "name": "AsyncIterable",
+      "snippet": "AsyncIterable<${1:T}>",
+      "detail": "async iterable",
+      "description": "Protocol for objects implementing Symbol.asyncIterator for for-await-of iteration.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Iteration_protocols"
+    },
+    {
+      "name": "IterableIterator",
+      "snippet": "IterableIterator<${1:T}>",
+      "detail": "iterable iterator",
+      "description": "Object that is both an Iterator and an Iterable yielding values of type T.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Iteration_protocols"
+    },
+    {
+      "name": "AsyncIterableIterator",
+      "snippet": "AsyncIterableIterator<${1:T}>",
+      "detail": "async iterator",
+      "description": "Object that is both an AsyncIterator and an AsyncIterable yielding promised values of type T.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Iteration_protocols"
+    },
+    {
+      "name": "Date",
+      "detail": "built-in",
+      "description": "Represents a single moment in time in a platform-independent format.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date"
+    },
+    {
+      "name": "RegExp",
+      "detail": "built-in",
+      "description": "Regular expression pattern used to match and replace text.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/RegExp"
+    },
+    {
+      "name": "Function",
+      "detail": "built-in",
+      "description": "Untyped callable function interface; prefer an explicit parameter and return signature instead.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html"
+    },
+    {
+      "name": "Error",
+      "detail": "built-in",
+      "description": "Standard runtime error object carrying a message, name, and optional stack trace.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Error"
+    },
+    {
+      "name": "PropertyKey",
+      "detail": "lib type",
+      "description": "Built-in alias for string, number, or symbol values valid as object property keys.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/2/keyof-types.html"
+    },
+    {
+      "name": "Disposable",
+      "detail": "ES resource",
+      "description": "Interface for synchronous resources defining a Symbol.dispose cleanup method for using declarations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-2.html#using-declarations-and-explicit-resource-management"
+    },
+    {
+      "name": "AsyncDisposable",
+      "detail": "ES resource",
+      "description": "Interface for asynchronous resources defining a Symbol.asyncDispose cleanup method for await using declarations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-2.html#using-declarations-and-explicit-resource-management"
+    },
+    {
+      "name": "ClassDecoratorContext",
+      "detail": "decorator ctx",
+      "description": "Context object passed to ECMAScript class decorators describing the decorated class.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#decorators"
+    },
+    {
+      "name": "ClassMethodDecoratorContext",
+      "detail": "decorator ctx",
+      "description": "Context object passed to ECMAScript method decorators describing the decorated method.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#decorators"
+    },
+    {
+      "name": "ClassGetterDecoratorContext",
+      "detail": "decorator ctx",
+      "description": "Context object passed to ECMAScript getter decorators describing the decorated getter.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#decorators"
+    },
+    {
+      "name": "ClassSetterDecoratorContext",
+      "detail": "decorator ctx",
+      "description": "Context object passed to ECMAScript setter decorators describing the decorated setter.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#decorators"
+    },
+    {
+      "name": "ClassFieldDecoratorContext",
+      "detail": "decorator ctx",
+      "description": "Context object passed to ECMAScript field decorators describing the decorated class field.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#decorators"
+    },
+    {
+      "name": "ClassAccessorDecoratorContext",
+      "detail": "decorator ctx",
+      "description": "Context object passed to ECMAScript auto-accessor decorators describing the decorated accessor.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#decorators"
+    },
+    {
+      "name": "HTMLElement",
+      "detail": "DOM type",
+      "description": "Base interface representing any HTML element in the DOM tree.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/HTMLElement"
+    },
+    {
+      "name": "Element",
+      "detail": "DOM type",
+      "description": "General base class from which all element objects in a Document inherit.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Element"
+    },
+    {
+      "name": "Node",
+      "detail": "DOM type",
+      "description": "Abstract base class for DOM tree nodes such as Document, Element, and Text.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Node"
+    },
+    {
+      "name": "Document",
+      "detail": "DOM type",
+      "description": "Represents a web page loaded in the browser and serves as the DOM entry point.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Document"
+    },
+    {
+      "name": "Event",
+      "detail": "DOM event",
+      "description": "Base interface representing an event that takes place in the DOM.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Event"
+    },
+    {
+      "name": "MouseEvent",
+      "detail": "DOM event",
+      "description": "Represents events caused by a user interacting with a pointing device such as a mouse.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/MouseEvent"
+    },
+    {
+      "name": "KeyboardEvent",
+      "detail": "DOM event",
+      "description": "Describes a user interaction with the keyboard such as keydown or keyup.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/KeyboardEvent"
+    },
+    {
+      "name": "TouchEvent",
+      "detail": "DOM event",
+      "description": "Represents an event sent when the state of touch contacts with a touch surface changes.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/TouchEvent"
+    },
+    {
+      "name": "FocusEvent",
+      "detail": "DOM event",
+      "description": "Represents focus-related events such as focus, blur, focusin, and focusout.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/FocusEvent"
+    },
+    {
+      "name": "PointerEvent",
+      "detail": "DOM event",
+      "description": "Represents the state of a DOM event produced by a pointer such as mouse, pen, or touch.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/PointerEvent"
+    },
+    {
+      "name": "Response",
+      "detail": "Fetch API",
+      "description": "Represents the response returned by a Fetch API request.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Response"
+    },
+    {
+      "name": "Request",
+      "detail": "Fetch API",
+      "description": "Represents an HTTP resource request used with the Fetch API.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Request"
+    },
+    {
+      "name": "Headers",
+      "detail": "Fetch API",
+      "description": "Allows querying and modifying HTTP request and response headers.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/Headers"
+    },
+    {
+      "name": "FormData",
+      "detail": "Web API",
+      "description": "Constructs key-value pairs representing HTML form fields and their values for submission.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/FormData"
+    },
+    {
+      "name": "URL",
+      "detail": "Web API",
+      "description": "Used to parse, construct, normalize, and encode uniform resource locators.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/URL"
+    },
+    {
+      "name": "URLSearchParams",
+      "detail": "Web API",
+      "description": "Provides utility methods for working with the query string of a URL.",
+      "docUrl": "https://developer.mozilla.org/docs/Web/API/URLSearchParams"
+    }
+  ],
+  "directives": [
+    {
+      "name": "@ts-expect-error",
+      "kind": "comment",
+      "snippet": "@ts-expect-error ${1:reason}",
+      "description": "Suppresses a TypeScript error on the following line and reports an error if no error occurs.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-9.html#-ts-expect-error-comments"
+    },
+    {
+      "name": "@ts-ignore",
+      "kind": "comment",
+      "snippet": "@ts-ignore ${1:reason}",
+      "description": "Suppresses all TypeScript errors on the following line. Prefer @ts-expect-error so stale suppressions fail the build.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-2-6.html#suppress-errors-in-ts-files-using--ts-ignore-comments"
+    },
+    {
+      "name": "@ts-nocheck",
+      "kind": "comment",
+      "snippet": "@ts-nocheck",
+      "description": "Disables TypeScript type checking for the entire file when placed at the top of the document.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-7.html#-ts-nocheck-in-typescript-files"
+    },
+    {
+      "name": "@ts-check",
+      "kind": "comment",
+      "snippet": "@ts-check",
+      "description": "Enables TypeScript type checking for a JavaScript file when placed at the top of the document.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/intro-to-js-ts.html#ts-check"
+    },
+    {
+      "name": "/// <reference path=\"\" />",
+      "kind": "tripleSlash",
+      "snippet": "/// <reference path=\"${1:./file.d.ts}\" />",
+      "description": "Declares an ordering and compilation dependency on another TypeScript or declaration file path.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/triple-slash-directives.html#-reference-path"
+    },
+    {
+      "name": "/// <reference types=\"\" />",
+      "kind": "tripleSlash",
+      "snippet": "/// <reference types=\"${1:package}\" />",
+      "description": "Declares a dependency on an external package's type definitions such as a @types package.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/triple-slash-directives.html#-reference-types"
+    },
+    {
+      "name": "/// <reference lib=\"\" />",
+      "kind": "tripleSlash",
+      "snippet": "/// <reference lib=\"${1:es2022}\" />",
+      "description": "Explicitly includes a built-in TypeScript library file such as es2022 or dom in compilation.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/triple-slash-directives.html#-reference-lib"
+    },
+    {
+      "name": "/// <reference no-default-lib=\"true\" />",
+      "kind": "tripleSlash",
+      "snippet": "/// <reference no-default-lib=\"true\" />",
+      "description": "Marks a file as a default library so the compiler does not auto-include standard lib declarations.",
+      "docUrl": "https://www.typescriptlang.org/docs/handbook/triple-slash-directives.html#-reference-no-default-libtrue"
+    }
+  ]
+}

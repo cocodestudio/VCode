@@ -32,7 +32,7 @@ import org.json.JSONObject;
 public class TextMateSnippetRegistry {
 
     private static final int BINARY_MAGIC = 0x544D534E; // "TMSN"
-    private static final int BINARY_VERSION = 4;
+    private static final int BINARY_VERSION = 5;
 
     private static final TextMateSnippetRegistry INSTANCE = new TextMateSnippetRegistry();
 

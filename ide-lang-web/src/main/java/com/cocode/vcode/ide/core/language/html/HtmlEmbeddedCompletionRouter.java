@@ -67,6 +67,9 @@ public final class HtmlEmbeddedCompletionRouter {
         jsEngine.setCurrentFile(file);
         if (tsEngine != null) {
             tsEngine.setCurrentFile(file);
+            tsEngine.setScopedHtmlSymbols(null);
+            tsEngine.setScopedHtmlIdsAndClasses(null, null);
+            tsEngine.setClassicScriptMode(false);
         }
         cssEngine.setScopedHtmlSelectors(null, null);
         cssEngine.setScopedCustomProperties(null);

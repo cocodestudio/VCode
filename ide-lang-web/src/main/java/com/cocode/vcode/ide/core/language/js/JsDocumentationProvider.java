@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.completion.staticdata.JsSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.completion.staticdata.TsSpecification;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -173,10 +174,15 @@ public final class JsDocumentationProvider {
     }
 
     /**
-     * Resolves documentation for a JS/TS keyword or utility type.
+     * Resolves documentation for a JS/TS keyword, primitive, utility, or built-in type.
+     * Consults {@link TsSpecification} first when {@code language} is {@code "typescript"}.
      */
     public static String resolveKeywordDoc(String word, String language) {
         if (word == null || word.isEmpty()) return null;
+        if ("typescript".equals(language)) {
+            String tsDoc = resolveTsDoc(word);
+            if (tsDoc != null) return tsDoc;
+        }
         JsSpecification spec = StaticCompletionLoader.getJsSpecification();
         if (spec != null) {
             JsDocItem kw = spec.keywordDocs.get(word);
@@ -190,6 +196,11 @@ public final class JsDocumentationProvider {
      */
     public static String resolveIdentifierDoc(String word, String language) {
         if (word == null || word.isEmpty()) return null;
+
+        if ("typescript".equals(language)) {
+            String tsDoc = resolveTsDoc(word);
+            if (tsDoc != null) return tsDoc;
+        }
 
         JsSpecification spec = StaticCompletionLoader.getJsSpecification();
         if (spec != null) {
@@ -205,5 +216,29 @@ public final class JsDocumentationProvider {
 
         // 3. Builtin member without receiver (e.g. "getElementById" or "log")
         return resolveMemberDoc(null, word, language);
+    }
+
+    private static String resolveTsDoc(String word) {
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        if (tsSpec == null || tsSpec.isEmpty()) {
+            return null;
+        }
+        TsSpecification.KeywordEntry kw = tsSpec.findKeyword(word);
+        if (kw != null) {
+            return TsSpecification.formatKeywordMarkdown(kw);
+        }
+        TsSpecification.PrimitiveTypeEntry prim = tsSpec.findPrimitiveType(word);
+        if (prim != null) {
+            return TsSpecification.formatPrimitiveMarkdown(prim);
+        }
+        TsSpecification.UtilityTypeEntry util = tsSpec.findUtilityType(word);
+        if (util != null) {
+            return TsSpecification.formatUtilityTypeMarkdown(util);
+        }
+        TsSpecification.BuiltinTypeEntry builtin = tsSpec.findBuiltinType(word);
+        if (builtin != null) {
+            return TsSpecification.formatBuiltinTypeMarkdown(builtin);
+        }
+        return null;
     }
 }

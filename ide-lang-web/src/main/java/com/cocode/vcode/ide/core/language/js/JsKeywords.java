@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.language.js;
 import com.cocode.vcode.ide.core.completion.staticdata.JsSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.completion.staticdata.TsSpecification;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -109,6 +110,19 @@ public final class JsKeywords {
 
     public static boolean isTsKeyword(String word) {
         if (word == null) return false;
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        if (tsSpec != null && !tsSpec.isEmpty()) {
+            return tsSpec.findKeyword(word) != null;
+        }
         return TS_KEYWORDS.contains(word);
+    }
+
+    public static boolean isTsUtilityType(String word) {
+        if (word == null) return false;
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        if (tsSpec != null && !tsSpec.isEmpty()) {
+            return tsSpec.findUtilityType(word) != null;
+        }
+        return TS_UTILITY_TYPES.contains(word);
     }
 }

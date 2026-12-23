@@ -53,7 +53,8 @@ public class CursorPlacementTest {
 
         assertNotNull("TypeScript 'type' keyword suggestion must exist", typeItem);
         assertEquals("TypeScript keyword cursorOffset must be 0 (not 100)", 0, typeItem.getCursorOffset());
-        assertEquals("TypeScript keyword sortScore must be 100", 100, typeItem.getSortScore());
+        assertTrue("TypeScript keyword sortScore must be ranked above 100 (got " + typeItem.getSortScore() + ")",
+                typeItem.getSortScore() > 100);
     }
 
     @Test

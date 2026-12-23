@@ -1040,10 +1040,17 @@ public final class JsLspServer implements LspServer {
 
     @Override
     public Hover hover(TextSnapshot doc, LspPosition pos) {
+        return hover(doc, pos, null);
+    }
+
+    Hover hover(TextSnapshot doc, LspPosition pos, @Nullable String overrideLangId) {
         if (doc == null || pos == null) return null;
         String text = doc.getText();
         String uri = doc.getUri();
-        String langId = !doc.getLanguageId().isEmpty() ? doc.getLanguageId() : "javascript";
+        String langId = (overrideLangId != null && !overrideLangId.isEmpty())
+                ? overrideLangId
+                : (!doc.getLanguageId().isEmpty() ? doc.getLanguageId() : "javascript");
+        String defaultKeywordLabel = "typescript".equals(langId) ? "TypeScript Keyword" : "JavaScript Keyword";
         int offset = doc.toOffset(pos);
         if (offset < 0 || offset > text.length()) return null;
 
@@ -1064,12 +1071,12 @@ public final class JsLspServer implements LspServer {
                 }
                 for (StaticCompletionItem item : StaticCompletionLoader.getJsKeywords()) {
                     if (word.equals(item.label)) {
-                        String detail = item.detail != null ? item.detail : "JavaScript Keyword";
+                        String detail = item.detail != null ? item.detail : defaultKeywordLabel;
                         String md = "### `" + item.label + "`\n\n" + detail;
                         return new Hover(MarkupContent.markdown(md), doc.toRange(s, e));
                     }
                 }
-                return new Hover(MarkupContent.markdown("### `" + word + "`\n\nJavaScript Keyword"), doc.toRange(s, e));
+                return new Hover(MarkupContent.markdown("### `" + word + "`\n\n" + defaultKeywordLabel), doc.toRange(s, e));
             }
 
             // Fast-path: native Tree-sitter CST query for declaration node under caret

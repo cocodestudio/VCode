@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.completion.staticdata.TsSpecification;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.language.js.JsCstSupport;
@@ -805,11 +807,21 @@ public final class TsLspServer implements LspServer {
         return hoverInternal(doc, pos, null);
     }
 
+    private static final Pattern TS_COMMENT_DIRECTIVE_PATTERN =
+            Pattern.compile("(@ts-(?:expect-error|ignore|nocheck|check))\\b");
+    private static final Pattern TRIPLE_SLASH_REF_PATTERN =
+            Pattern.compile("^\\s*///\\s*<reference\\s+(path|types|lib|no-default-lib)\\s*=");
+
     private Hover hoverInternal(TextSnapshot doc, LspPosition pos, CancellationToken token) {
         if (doc == null || pos == null) return null;
         String text = doc.getText();
         int offset = doc.toOffset(pos);
         if (offset < 0 || offset > text.length()) return null;
+
+        Hover directiveHover = resolveDirectiveHover(doc, text, offset);
+        if (directiveHover != null) {
+            return directiveHover;
+        }
 
         String word = extractWord(text, offset);
         boolean isDotMember = isPrecededByDot(text, offset);
@@ -871,7 +883,58 @@ public final class TsLspServer implements LspServer {
             }
         }
 
-        return jsLspServer.hover(doc, pos);
+        return jsLspServer.hover(doc, pos, "typescript");
+    }
+
+    @Nullable
+    private Hover resolveDirectiveHover(TextSnapshot doc, String text, int offset) {
+        TsSpecification tsSpec = StaticCompletionLoader.getTsSpecification();
+        if (tsSpec == null || tsSpec.isEmpty()) {
+            return null;
+        }
+        int lineStart = offset;
+        while (lineStart > 0 && text.charAt(lineStart - 1) != '\n' && text.charAt(lineStart - 1) != '\r') {
+            lineStart--;
+        }
+        int lineEnd = offset;
+        while (lineEnd < text.length() && text.charAt(lineEnd) != '\n' && text.charAt(lineEnd) != '\r') {
+            lineEnd++;
+        }
+        String line = text.substring(lineStart, lineEnd);
+        int col = offset - lineStart;
+
+        int tripleIdx = line.indexOf("///");
+        if (tripleIdx >= 0 && line.substring(0, tripleIdx).trim().isEmpty()) {
+            Matcher refMatcher = TRIPLE_SLASH_REF_PATTERN.matcher(line);
+            if (refMatcher.find()) {
+                TsSpecification.DirectiveEntry entry = tsSpec.findDirective(refMatcher.group(1));
+                if (entry != null) {
+                    return new Hover(
+                            MarkupContent.markdown(TsSpecification.formatDirectiveMarkdown(entry)),
+                            toModelRange(doc, lineStart + tripleIdx, lineEnd));
+                }
+            }
+            return null;
+        }
+
+        int slashIdx = line.indexOf("//");
+        if (slashIdx < 0 || col < slashIdx) {
+            return null;
+        }
+        Matcher m = TS_COMMENT_DIRECTIVE_PATTERN.matcher(line);
+        while (m.find(slashIdx)) {
+            if (col >= m.start(1) && col <= m.end(1)) {
+                TsSpecification.DirectiveEntry entry = tsSpec.findDirective(m.group(1));
+                if (entry != null) {
+                    return new Hover(
+                            MarkupContent.markdown(TsSpecification.formatDirectiveMarkdown(entry)),
+                            toModelRange(doc, lineStart + m.start(1), lineStart + m.end(1)));
+                }
+            }
+            if (m.end() >= line.length()) break;
+            slashIdx = m.end();
+        }
+        return null;
     }
 
     @Override

@@ -167,6 +167,77 @@
       "}"
     ],
     "description": "TypeScript namespace container"
+  },
+  "Import Type": {
+    "prefix": "importType",
+    "body": [
+      "import type { ${1:Type} } from '${2:./module}';$0"
+    ],
+    "description": "Type-only ES import statement"
+  },
+  "Export Type": {
+    "prefix": "exportType",
+    "body": [
+      "export type { ${1:Type} } from '${2:./module}';$0"
+    ],
+    "description": "Type-only ES re-export statement"
+  },
+  "Satisfies Operator": {
+    "prefix": "satisfies",
+    "body": [
+      "satisfies ${1:Type}$0"
+    ],
+    "description": "Validate expression against a type without widening"
+  },
+  "Assertion Function": {
+    "prefix": "assertGuard",
+    "body": [
+      "function assert${1:Condition}(${2:val}: unknown): asserts ${2:val} is ${3:Type} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "TypeScript assertion function declaration"
+  },
+  "Declare Module": {
+    "prefix": "declareModule",
+    "body": [
+      "declare module '${1:module-name}' {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Ambient module declaration"
+  },
+  "Declare Global": {
+    "prefix": "declareGlobal",
+    "body": [
+      "declare global {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Global scope augmentation block"
+  },
+  "Typed Const": {
+    "prefix": "typedConst",
+    "body": [
+      "const ${1:name}: ${2:type} = ${3:value};$0"
+    ],
+    "description": "Constant declaration with explicit type annotation"
+  },
+  "Override Method": {
+    "prefix": "overrideMethod",
+    "body": [
+      "override ${1:name}(${2:params}): ${3:void} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Subclass method overriding a base class member"
+  },
+  "Using Resource": {
+    "prefix": "usingResource",
+    "body": [
+      "using ${1:resource} = ${2:acquire()};$0"
+    ],
+    "description": "Explicit resource management using declaration"
   }
 }
 

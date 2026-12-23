@@ -43,6 +43,8 @@
     "js.module": "module",
     "ts.primitive": "type",
     "ts.utility": "utility",
+    "ts.directive": "directive",
+    "ts.namespace": "namespace",
     "json.key": "key",
     "json.enum": "enum",
     "json.boolean": "boolean",
