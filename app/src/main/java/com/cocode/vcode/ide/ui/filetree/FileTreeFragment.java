@@ -42,8 +42,9 @@ import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.git.model.GitFileItem;
-import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
+import com.cocode.vcode.ide.ui.git.GitBlameActivity;
+import com.cocode.vcode.ide.ui.sheets.git.FileHistoryDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.views.CustomPopupMenu;
@@ -463,6 +464,26 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                         GitFileItem item = new GitFileItem(relPath, file.getName(), code, isStaged);
                         startActivity(DiffViewerActivity.newIntent(requireContext(), projectRoot.getAbsolutePath(), item));
                     }
+            );
+            popup.addItem(
+                    com.cocode.vcode.ide.editor.ui.R.drawable.ic_clock_rotate,
+                    getString(R.string.vcode_git_file_history),
+                    () -> FileHistoryDialogFragment.show(
+                            getChildFragmentManager(),
+                            projectRoot.getAbsolutePath(),
+                            relPath
+                    )
+            );
+            popup.addItem(
+                    com.cocode.vcode.ide.editor.ui.R.drawable.ic_file_lines,
+                    getString(R.string.vcode_git_blame),
+                    () -> startActivity(
+                            GitBlameActivity.newIntent(
+                                    requireContext(),
+                                    projectRoot.getAbsolutePath(),
+                                    relPath
+                            )
+                    )
             );
         }
 

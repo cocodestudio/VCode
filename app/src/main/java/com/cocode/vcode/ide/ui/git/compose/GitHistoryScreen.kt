@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentManager
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.git.core.GitGraphLayoutEngine
+import com.cocode.vcode.ide.git.model.CommitGraphRow
 import com.cocode.vcode.ide.git.model.CommitItem
 import com.cocode.vcode.ide.ui.commitdetails.CommitDetailsActivity
 import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
@@ -64,6 +67,7 @@ import com.cocode.vcode.ide.ui.sheets.common.IconTintMode
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
 import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.git.ReflogBottomSheet
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 
@@ -86,12 +90,19 @@ fun GitHistoryScreen(
     val hasMoreCommits by viewModel.hasMoreCommits.observeAsComposeState(false)
     val isLoadingMore by viewModel.isLoadingMoreCommits.observeAsComposeState(false)
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showReflog by rememberSaveable { mutableStateOf(false) }
 
     // Capture HEAD before filtering so search results never falsely badge an older commit as HEAD.
     val headSha = remember(fullHistory) { fullHistory.firstOrNull()?.sha }
 
     val filteredCommits = remember(fullHistory, searchQuery) {
         GitUiLogic.filterCommits(fullHistory, searchQuery)
+    }
+
+    val isSearchActive = searchQuery.isNotBlank()
+    val graphRows = remember(filteredCommits, isSearchActive) {
+        if (isSearchActive) emptyList()
+        else GitGraphLayoutEngine.computeLayout(filteredCommits)
     }
 
     val openCommitDetails: (CommitItem) -> Unit = { item ->
@@ -201,13 +212,40 @@ fun GitHistoryScreen(
             return@Column
         }
 
-        GitSearchField(
-            query = searchQuery,
-            placeholder = stringResource(R.string.vcode_search_commits),
-            onQueryChange = { searchQuery = it },
-            onClear = { searchQuery = "" },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GitSearchField(
+                query = searchQuery,
+                placeholder = stringResource(R.string.vcode_search_commits),
+                onQueryChange = { searchQuery = it },
+                onClear = { searchQuery = "" },
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) { showReflog = true },
+                shape = RoundedCornerShape(12.dp),
+                color = VCodeTheme.colors.bgCard,
+                border = BorderStroke(1.dp, VCodeTheme.colors.divider),
+                tonalElevation = 0.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(id = EditorUiR.drawable.ic_clock_rotate),
+                        contentDescription = stringResource(R.string.vcode_git_reflog),
+                        tint = VCodeTheme.colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
 
         if (filteredCommits.isEmpty()) {
             Box(
@@ -237,6 +275,7 @@ fun GitHistoryScreen(
 
                 CommitTimelineRow(
                     item = item,
+                    graphRow = if (!isSearchActive && index < graphRows.size) graphRows[index] else null,
                     isHead = isHead,
                     isFirst = isFirst,
                     isLast = isLast && !hasMoreCommits,
@@ -281,11 +320,24 @@ fun GitHistoryScreen(
             }
         }
     }
+
+    if (showReflog && viewModel.repository != null) {
+        ReflogBottomSheet(
+            repository = viewModel.repository,
+            onResetRequested = { entry ->
+                showReflog = false
+                ResetCommitDialog.newInstance(entry.newSha, entry.shortSha, entry.message)
+                    .show(fragmentManager, "ResetReflogDialog")
+            },
+            onDismiss = { showReflog = false }
+        )
+    }
 }
 
 @Composable
 private fun CommitTimelineRow(
     item: CommitItem,
+    graphRow: CommitGraphRow?,
     isHead: Boolean,
     isFirst: Boolean,
     isLast: Boolean,
@@ -296,6 +348,18 @@ private fun CommitTimelineRow(
     val typography = VCodeTheme.typography
     val accentColor = colors.accentPrimary
     val lineColor = colors.outlineVariant
+    val lanePalette = listOf(
+        colors.accentPrimary,
+        colors.accentSuccess,
+        colors.accentWarning,
+        colors.onPrimaryContainer,
+        colors.accentError,
+        colors.textSecondary
+    )
+    val laneWidthDp = 14.dp
+    val maxVisibleLanes = 6
+    val laneCount = graphRow?.totalLanes?.coerceIn(1, maxVisibleLanes) ?: 1
+    val canvasWidth = if (graphRow != null) maxOf(28.dp, laneWidthDp * laneCount) else 28.dp
 
     Row(
         modifier = Modifier
@@ -304,48 +368,159 @@ private fun CommitTimelineRow(
     ) {
         Canvas(
             modifier = Modifier
-                .width(28.dp)
+                .width(canvasWidth)
                 .fillMaxHeight()
         ) {
-            val centerX = size.width / 2f
             val centerY = size.height / 2f
-            val nodeRadius = 5.dp.toPx()
+            val nodeRadius = 4.5.dp.toPx()
             val strokeWidth = 2.dp.toPx()
 
-            if (!isFirst) {
-                drawLine(
-                    color = lineColor,
-                    start = Offset(centerX, 0f),
-                    end = Offset(centerX, centerY - nodeRadius),
-                    strokeWidth = strokeWidth
-                )
-            }
-            if (!isLast) {
-                drawLine(
-                    color = lineColor,
-                    start = Offset(centerX, centerY + nodeRadius),
-                    end = Offset(centerX, size.height),
-                    strokeWidth = strokeWidth
-                )
-            }
-            if (isHead) {
-                drawCircle(
-                    color = accentColor,
-                    radius = nodeRadius,
-                    center = Offset(centerX, centerY)
-                )
+            if (graphRow != null) {
+                val stepX = size.width / laneCount.toFloat()
+                fun laneX(lane: Int): Float = stepX * (lane.coerceIn(0, laneCount - 1) + 0.5f)
+                fun laneColor(idx: Int): androidx.compose.ui.graphics.Color =
+                    lanePalette[((idx % lanePalette.size) + lanePalette.size) % lanePalette.size]
+
+                // Pass-through lines entering from top
+                graphRow.activeLanesBefore.forEachIndexed { lane, colorIdx ->
+                    if (lane < maxVisibleLanes && colorIdx >= 0 && lane != graphRow.lane) {
+                        val x = laneX(lane)
+                        drawLine(
+                            color = laneColor(colorIdx),
+                            start = Offset(x, 0f),
+                            end = Offset(x, centerY),
+                            strokeWidth = strokeWidth
+                        )
+                    }
+                }
+                if (graphRow.lane < graphRow.activeLanesBefore.size
+                    && graphRow.activeLanesBefore[graphRow.lane] >= 0
+                ) {
+                    val x = laneX(graphRow.lane)
+                    drawLine(
+                        color = laneColor(graphRow.colorIndex),
+                        start = Offset(x, 0f),
+                        end = Offset(x, centerY - nodeRadius),
+                        strokeWidth = strokeWidth
+                    )
+                }
+
+                // Pass-through lines exiting to bottom
+                graphRow.activeLanesAfter.forEachIndexed { lane, colorIdx ->
+                    if (lane < maxVisibleLanes && colorIdx >= 0 && lane != graphRow.lane) {
+                        val x = laneX(lane)
+                        drawLine(
+                            color = laneColor(colorIdx),
+                            start = Offset(x, centerY),
+                            end = Offset(x, size.height),
+                            strokeWidth = strokeWidth
+                        )
+                    }
+                }
+
+                // Branch/merge connector edges
+                val curvePath = Path()
+                for (edge in graphRow.edges) {
+                    if (edge.fromLane >= maxVisibleLanes && edge.toLane >= maxVisibleLanes) continue
+                    val fromX = laneX(edge.fromLane)
+                    val toX = laneX(edge.toLane)
+                    val edgeCol = laneColor(edge.colorIndex)
+                    if (edge.fromLane == edge.toLane) {
+                        drawLine(
+                            color = edgeCol,
+                            start = Offset(fromX, centerY + nodeRadius),
+                            end = Offset(toX, size.height),
+                            strokeWidth = strokeWidth
+                        )
+                    } else {
+                        curvePath.reset()
+                        curvePath.moveTo(fromX, centerY)
+                        curvePath.cubicTo(
+                            fromX, (centerY + size.height) * 0.55f,
+                            toX, centerY + (size.height - centerY) * 0.25f,
+                            toX, size.height
+                        )
+                        drawPath(
+                            path = curvePath,
+                            color = edgeCol,
+                            style = Stroke(width = strokeWidth)
+                        )
+                    }
+                }
+
+                // Commit node
+                val cx = laneX(graphRow.lane)
+                val nodeCol = laneColor(graphRow.colorIndex)
+                if (isHead || graphRow.isMerge) {
+                    drawCircle(
+                        color = nodeCol,
+                        radius = nodeRadius,
+                        center = Offset(cx, centerY)
+                    )
+                    if (graphRow.isMerge) {
+                        drawCircle(
+                            color = colors.bgDeep,
+                            radius = nodeRadius + 2.dp.toPx(),
+                            center = Offset(cx, centerY),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                        drawCircle(
+                            color = nodeCol,
+                            radius = nodeRadius + 2.5.dp.toPx(),
+                            center = Offset(cx, centerY),
+                            style = Stroke(width = 1.2.dp.toPx())
+                        )
+                    }
+                } else {
+                    drawCircle(
+                        color = colors.bgDeep,
+                        radius = nodeRadius,
+                        center = Offset(cx, centerY)
+                    )
+                    drawCircle(
+                        color = nodeCol,
+                        radius = nodeRadius,
+                        center = Offset(cx, centerY),
+                        style = Stroke(width = strokeWidth)
+                    )
+                }
             } else {
-                drawCircle(
-                    color = colors.bgDeep,
-                    radius = nodeRadius,
-                    center = Offset(centerX, centerY)
-                )
-                drawCircle(
-                    color = accentColor,
-                    radius = nodeRadius,
-                    center = Offset(centerX, centerY),
-                    style = Stroke(width = strokeWidth)
-                )
+                val centerX = size.width / 2f
+                if (!isFirst) {
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(centerX, 0f),
+                        end = Offset(centerX, centerY - nodeRadius),
+                        strokeWidth = strokeWidth
+                    )
+                }
+                if (!isLast) {
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(centerX, centerY + nodeRadius),
+                        end = Offset(centerX, size.height),
+                        strokeWidth = strokeWidth
+                    )
+                }
+                if (isHead) {
+                    drawCircle(
+                        color = accentColor,
+                        radius = nodeRadius,
+                        center = Offset(centerX, centerY)
+                    )
+                } else {
+                    drawCircle(
+                        color = colors.bgDeep,
+                        radius = nodeRadius,
+                        center = Offset(centerX, centerY)
+                    )
+                    drawCircle(
+                        color = accentColor,
+                        radius = nodeRadius,
+                        center = Offset(centerX, centerY),
+                        style = Stroke(width = strokeWidth)
+                    )
+                }
             }
         }
 

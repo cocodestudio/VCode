@@ -3,13 +3,16 @@ package com.cocode.vcode.ide.git.core;
 import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.git.model.BlameResult;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.git.model.CommitInfo;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.git.model.ConflictBlock;
 import com.cocode.vcode.ide.git.model.ConflictReplacement;
+import com.cocode.vcode.ide.git.model.DiffHunk;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.git.model.GitLineChange;
+import com.cocode.vcode.ide.git.model.ReflogItem;
 import com.cocode.vcode.ide.git.model.RemoteItem;
 import com.cocode.vcode.ide.git.model.RepoStateInfo;
 import com.cocode.vcode.ide.git.model.TagItem;
@@ -49,6 +52,8 @@ public class GitRepository {
     private final GitTagService tagService = new GitTagService(handle);
     private final GitRemoteService remoteService = new GitRemoteService(handle, commitService);
     private final GitRebaseCherryPickService rebaseService = new GitRebaseCherryPickService(handle, commitService);
+    private final GitHunkService hunkService = new GitHunkService(handle);
+    private final GitBlameAndReflogService blameReflogService = new GitBlameAndReflogService(handle);
 
     public enum ConflictStrategy { OURS, THEIRS, BOTH }
     public enum MergeMode { DEFAULT, NO_FF, SQUASH }
@@ -208,6 +213,13 @@ public class GitRepository {
     public List<CommitItem> getCommitHistory() throws Exception { return commitService.getCommitHistory(0); }
     public List<CommitItem> getCommitHistory(int limit) throws Exception { return commitService.getCommitHistory(limit); }
     @NonNull public CommitPage getCommitHistoryPage(int limit, int skip) throws Exception { return commitService.getCommitHistoryPage(limit, skip); }
+    @NonNull public CommitPage getFileHistoryPage(@NonNull String relPath, int limit, int skip) throws Exception { return commitService.getFileHistoryPage(relPath, limit, skip); }
+    @NonNull public List<DiffHunk> listHunks(@NonNull String relPath, boolean staged) throws Exception { return hunkService.listHunks(relPath, staged); }
+    public void stageHunk(@NonNull String relPath, int hunkIndex) throws Exception { hunkService.stageHunk(relPath, hunkIndex); }
+    public void unstageHunk(@NonNull String relPath, int hunkIndex) throws Exception { hunkService.unstageHunk(relPath, hunkIndex); }
+    public void discardHunk(@NonNull String relPath, int hunkIndex) throws Exception { hunkService.discardHunk(relPath, hunkIndex); }
+    @NonNull public BlameResult getFileBlame(@NonNull String relPath) throws Exception { return blameReflogService.getFileBlame(relPath); }
+    @NonNull public List<ReflogItem> getReflog(int limit) throws Exception { return blameReflogService.getReflog(limit); }
     public List<CommitInfo> getCommitLog(int maxCount, int skip) { return commitService.getCommitLog(maxCount, skip); }
     public String getCurrentBranchName() { return commitService.getCurrentBranchName(); }
     public String getRemoteUrl() { return commitService.getRemoteUrl(); }

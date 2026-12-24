@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -65,9 +66,13 @@ import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.git.model.GitFileItem
 import com.cocode.vcode.ide.ui.base.BaseActivity
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.editor.EditorActivity
+import com.cocode.vcode.ide.ui.git.GitBlameActivity
 import com.cocode.vcode.ide.ui.git.compose.observeAsComposeState
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
+import com.cocode.vcode.ide.ui.sheets.git.FileHistoryBottomSheet
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import kotlinx.coroutines.launch
 import java.io.File
@@ -101,6 +106,14 @@ class DiffViewerActivity : BaseActivity() {
                 Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
             }
         }
+        viewModel.hunkMutated.observe(this) { mutated ->
+            if (mutated == true) {
+                setResult(RESULT_OK)
+            }
+        }
+
+        val isWorkingTreeDiff = stashIndex < 0 && commitSha.isNullOrBlank() && oldRef.isNullOrBlank() && newRef.isNullOrBlank() && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()
+        val canInspectFileHistory = stashIndex < 0 && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()
 
         if (savedInstanceState == null) {
             if (stashIndex >= 0) {
@@ -135,12 +148,45 @@ class DiffViewerActivity : BaseActivity() {
 
         setContent {
             VCodeTheme {
+                var showFileHistory by remember { mutableStateOf(false) }
+
                 DiffViewerRoot(
                     viewModel = viewModel,
                     title = displayName,
                     subtitle = subtitle,
                     canOpenInEditor = canOpenInEditor,
+                    isWorkingTreeDiff = isWorkingTreeDiff,
+                    isStagedDiff = isStaged,
+                    canInspectFile = canInspectFileHistory,
                     onBackClick = { finish() },
+                    onOpenFileHistory = { showFileHistory = true },
+                    onOpenBlame = {
+                        if (!projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
+                            startActivity(GitBlameActivity.newIntent(this, projectPath, filePath))
+                        }
+                    },
+                    onStageHunk = { hunkIdx ->
+                        viewModel.stageHunk(projectPath, filePath, hunkIdx, isStaged)
+                    },
+                    onUnstageHunk = { hunkIdx ->
+                        viewModel.unstageHunk(projectPath, filePath, hunkIdx, isStaged)
+                    },
+                    onDiscardHunk = { hunkIdx ->
+                        val confirm = ConfirmDialogConfig(
+                            "discard_hunk_confirm",
+                            getString(R.string.vcode_git_hunk_discard_title),
+                            getString(R.string.vcode_git_hunk_discard_desc),
+                            getString(R.string.vcode_git_hunk_discard),
+                            getString(EditorUiR.string.vcode_action_cancel),
+                            true,
+                            EditorUiR.drawable.ic_triangle_exclamation
+                        )
+                        UnifiedConfirmDialog.newInstance(confirm)
+                            .setOnConfirmListener {
+                                viewModel.discardHunk(projectPath, filePath, hunkIdx, isStaged)
+                            }
+                            .show(supportFragmentManager, "UnifiedConfirmDialog")
+                    },
                     onOpenLineInEditor = { lineNumber ->
                         if (targetFile != null && targetFile.exists()) {
                             val editorIntent = Intent(this, EditorActivity::class.java).apply {
@@ -155,6 +201,14 @@ class DiffViewerActivity : BaseActivity() {
                         }
                     }
                 )
+
+                if (showFileHistory && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
+                    FileHistoryBottomSheet(
+                        projectPath = projectPath,
+                        relPath = filePath,
+                        onDismiss = { showFileHistory = false }
+                    )
+                }
             }
         }
     }
@@ -224,7 +278,15 @@ private fun DiffViewerRoot(
     title: String,
     subtitle: String,
     canOpenInEditor: Boolean,
+    isWorkingTreeDiff: Boolean,
+    isStagedDiff: Boolean,
+    canInspectFile: Boolean,
     onBackClick: () -> Unit,
+    onOpenFileHistory: () -> Unit,
+    onOpenBlame: () -> Unit,
+    onStageHunk: (Int) -> Unit,
+    onUnstageHunk: (Int) -> Unit,
+    onDiscardHunk: (Int) -> Unit,
     onOpenLineInEditor: (Int) -> Unit
 ) {
     val colors = VCodeTheme.colors
@@ -342,6 +404,37 @@ private fun DiffViewerRoot(
                     }
                 }
 
+                if (canInspectFile) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onOpenFileHistory),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = EditorUiR.drawable.ic_clock_rotate),
+                            contentDescription = stringResource(R.string.vcode_git_file_history),
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onOpenBlame),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = EditorUiR.drawable.ic_file_lines),
+                            contentDescription = stringResource(R.string.vcode_git_blame),
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
                 if (canOpenInEditor) {
                     Box(
                         modifier = Modifier
@@ -425,6 +518,11 @@ private fun DiffViewerRoot(
                 val removedText = colorResource(EditorUiR.color.vcode_diff_removed_text)
                 val hunkBg = colorResource(EditorUiR.color.vcode_diff_hunk_bg)
 
+                val hunkIndexByLine = remember(hunkIndices) {
+                    hunkIndices.withIndex().associate { (hunkIdx, lineIdx) -> lineIdx to hunkIdx }
+                }
+                val showHunkActions = isWorkingTreeDiff && !isBinary && !isTruncated
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -439,7 +537,12 @@ private fun DiffViewerRoot(
                         itemsIndexed(
                             items = lines,
                             key = { index, _ -> index }
-                        ) { _, item ->
+                        ) { index, item ->
+                            val hunkIdx = if (showHunkActions && item.type == DiffViewerViewModel.DiffLineType.HUNK_HEADER) {
+                                hunkIndexByLine[index] ?: -1
+                            } else {
+                                -1
+                            }
                             DiffLineRow(
                                 item = item,
                                 addedBg = addedBg,
@@ -450,6 +553,11 @@ private fun DiffViewerRoot(
                                 removedText = removedText,
                                 hunkBg = hunkBg,
                                 canOpenInEditor = canOpenInEditor,
+                                hunkIndex = hunkIdx,
+                                isStagedDiff = isStagedDiff,
+                                onStageHunk = onStageHunk,
+                                onUnstageHunk = onUnstageHunk,
+                                onDiscardHunk = onDiscardHunk,
                                 onClick = {
                                     if (canOpenInEditor && item.newLineNumber > 0) {
                                         onOpenLineInEditor(item.newLineNumber)
@@ -510,6 +618,11 @@ private fun DiffLineRow(
     removedText: Color,
     hunkBg: Color,
     canOpenInEditor: Boolean,
+    hunkIndex: Int,
+    isStagedDiff: Boolean,
+    onStageHunk: (Int) -> Unit,
+    onUnstageHunk: (Int) -> Unit,
+    onDiscardHunk: (Int) -> Unit,
     onClick: () -> Unit
 ) {
     val colors = VCodeTheme.colors
@@ -563,6 +676,28 @@ private fun DiffLineRow(
                 maxLines = 1,
                 modifier = Modifier.padding(vertical = 4.dp)
             )
+            if (hunkIndex >= 0) {
+                Spacer(modifier = Modifier.width(12.dp))
+                if (isStagedDiff) {
+                    HunkActionPill(
+                        text = stringResource(R.string.vcode_git_hunk_unstage),
+                        color = colors.accentPrimary,
+                        onClick = { onUnstageHunk(hunkIndex) }
+                    )
+                } else {
+                    HunkActionPill(
+                        text = stringResource(R.string.vcode_git_hunk_stage),
+                        color = colors.accentSuccess,
+                        onClick = { onStageHunk(hunkIndex) }
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    HunkActionPill(
+                        text = stringResource(R.string.vcode_git_hunk_discard),
+                        color = colors.accentError,
+                        onClick = { onDiscardHunk(hunkIndex) }
+                    )
+                }
+            }
         } else {
             Text(
                 text = if (item.oldLineNumber > 0) item.oldLineNumber.toString() else "",
@@ -589,6 +724,31 @@ private fun DiffLineRow(
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun HunkActionPill(
+    text: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+        tonalElevation = 0.dp
+    ) {
+        Text(
+            text = text,
+            style = VCodeTheme.typography.codeBadge.copy(fontWeight = FontWeight.SemiBold),
+            color = color,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
     }
 }
 

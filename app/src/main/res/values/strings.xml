@@ -1103,4 +1103,27 @@
     <string name="vcode_git_remote_force_push_lease">Force Push (with lease)</string>
     <string name="vcode_git_remote_force_push_confirm_desc">Force-push \'%1$s\' to \'%2$s\' using --force-with-lease? The push will be rejected if the remote moved since your last fetch.</string>
     <string name="vcode_git_operation_succeeded">Operation completed</string>
+
+    <!-- Visual DAG graph, hunk staging, file history, blame, and reflog -->
+    <string name="vcode_git_hunk_stage">Stage Hunk</string>
+    <string name="vcode_git_hunk_unstage">Unstage Hunk</string>
+    <string name="vcode_git_hunk_discard">Discard Hunk</string>
+    <string name="vcode_git_hunk_discard_title">Discard hunk?</string>
+    <string name="vcode_git_hunk_discard_desc">Revert only this hunk back to the index version? Other changes in the file will be kept.</string>
+    <string name="vcode_git_hunk_action_failed">Hunk operation failed: %1$s</string>
+    <string name="vcode_git_file_history">File History</string>
+    <string name="vcode_git_file_history_empty">No commits for this file</string>
+    <string name="vcode_git_file_history_empty_desc">Commits that modify this file will appear here.</string>
+    <string name="vcode_git_blame">Git Blame</string>
+    <string name="vcode_git_blame_empty">No blame data available</string>
+    <string name="vcode_git_blame_binary_title">Binary file</string>
+    <string name="vcode_git_blame_binary_desc">Line-by-line blame is unavailable for binary files.</string>
+    <string name="vcode_git_blame_truncated">File exceeds blame limits; showing partial attribution.</string>
+    <string name="vcode_git_blame_not_committed">Not Committed Yet</string>
+    <string name="vcode_git_blame_failed">Failed to load blame data.</string>
+    <string name="vcode_git_reflog">Reflog</string>
+    <string name="vcode_git_reflog_empty">No reflog entries</string>
+    <string name="vcode_git_reflog_empty_desc">HEAD movement history will appear here.</string>
+    <string name="vcode_git_reflog_reset">Reset</string>
+    <string name="vcode_git_merge_badge">Merge</string>
 </resources>

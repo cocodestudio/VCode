@@ -10,6 +10,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
@@ -152,6 +153,7 @@ public class DiffViewerViewModel extends AndroidViewModel {
     private final MutableLiveData<Integer> deletedLineCount = new MutableLiveData<>(0);
     private final MutableLiveData<Boolean> isLoading = new MutableLiveData<>(false);
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>(null);
+    private final MutableLiveData<Boolean> hunkMutated = new MutableLiveData<>(false);
 
     public DiffViewerViewModel(@NonNull Application application) {
         super(application);
@@ -188,6 +190,65 @@ public class DiffViewerViewModel extends AndroidViewModel {
 
     public LiveData<String> getErrorMessage() {
         return errorMessage;
+    }
+
+    public LiveData<Boolean> getHunkMutated() {
+        return hunkMutated;
+    }
+
+    public void stageHunk(String projectPath, String filePath, int hunkIndex, boolean reloadStaged) {
+        runHunkAction(projectPath, filePath, hunkIndex, reloadStaged, HunkActionType.STAGE);
+    }
+
+    public void unstageHunk(String projectPath, String filePath, int hunkIndex, boolean reloadStaged) {
+        runHunkAction(projectPath, filePath, hunkIndex, reloadStaged, HunkActionType.UNSTAGE);
+    }
+
+    public void discardHunk(String projectPath, String filePath, int hunkIndex, boolean reloadStaged) {
+        runHunkAction(projectPath, filePath, hunkIndex, reloadStaged, HunkActionType.DISCARD);
+    }
+
+    private enum HunkActionType { STAGE, UNSTAGE, DISCARD }
+
+    private void runHunkAction(String projectPath, String filePath, int hunkIndex, boolean reloadStaged, HunkActionType type) {
+        if (projectPath == null || filePath == null || hunkIndex < 0) return;
+        isLoading.setValue(true);
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                File projectDir = new File(projectPath);
+                repository.openRepository(projectDir);
+                if (type == HunkActionType.STAGE) {
+                    repository.stageHunk(filePath, hunkIndex);
+                } else if (type == HunkActionType.UNSTAGE) {
+                    repository.unstageHunk(filePath, hunkIndex);
+                } else {
+                    GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+                    repository.discardHunk(filePath, hunkIndex);
+                    GitWorkspaceSyncHelper.syncAfterGitMutation(
+                            repository,
+                            projectDir,
+                            pre,
+                            Collections.singletonList(filePath),
+                            true
+                    );
+                }
+                String diff = repository.getFileDiff(filePath, reloadStaged);
+                DiffRenderData renderData = parseUnifiedDiff(diff);
+                diffRenderData.postValue(renderData);
+                isBinaryFile.postValue(renderData.isBinary);
+                isTruncated.postValue(renderData.isTruncated);
+                addedLineCount.postValue(renderData.additions);
+                deletedLineCount.postValue(renderData.deletions);
+                diffContent.postValue(diff);
+                hunkMutated.postValue(true);
+                isLoading.postValue(false);
+            } catch (Exception e) {
+                errorMessage.postValue(getApplication().getString(
+                        R.string.vcode_git_hunk_action_failed,
+                        e.getMessage() != null ? e.getMessage() : ""));
+                isLoading.postValue(false);
+            }
+        });
     }
 
     /**

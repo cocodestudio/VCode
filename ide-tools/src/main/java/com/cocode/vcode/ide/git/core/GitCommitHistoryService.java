@@ -91,13 +91,7 @@ final class GitCommitHistoryService {
                     logCmd.setMaxCount(limit);
                 }
                 for (RevCommit commit : logCmd.call()) {
-                    items.add(new CommitItem(
-                            commit.getName(),
-                            commit.abbreviate(7).name(),
-                            commit.getFullMessage(),
-                            commit.getAuthorIdent().getName(),
-                            DateUtils.formatDate(commit.getAuthorIdent().getWhen())
-                    ));
+                    items.add(toCommitItem(commit));
                 }
             } catch (NoHeadException e) {
                 // Freshly initialized repositories have 0 commits.
@@ -128,13 +122,7 @@ final class GitCommitHistoryService {
                         hasMore = true;
                         break;
                     }
-                    items.add(new CommitItem(
-                            commit.getName(),
-                            commit.abbreviate(7).name(),
-                            commit.getFullMessage(),
-                            commit.getAuthorIdent().getName(),
-                            DateUtils.formatDate(commit.getAuthorIdent().getWhen())
-                    ));
+                    items.add(toCommitItem(commit));
                 }
             } catch (NoHeadException e) {
                 // Freshly initialized repositories have 0 commits.
@@ -143,6 +131,52 @@ final class GitCommitHistoryService {
         } finally {
             handle.releaseRead();
         }
+    }
+
+    @NonNull
+    GitRepository.CommitPage getFileHistoryPage(@NonNull String relPath, int limit, int skip) throws Exception {
+        String normalizedPath = relPath.replace('\\', '/').replaceFirst("^\\./", "").replaceFirst("^/", "");
+        int safeLimit = Math.max(1, limit);
+        int safeSkip = Math.max(0, skip);
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null) {
+                return new GitRepository.CommitPage(new ArrayList<>(), false);
+            }
+            List<CommitItem> items = new ArrayList<>(safeLimit);
+            boolean hasMore = false;
+            try {
+                LogCommand logCmd = git.log().addPath(normalizedPath).setSkip(safeSkip).setMaxCount(safeLimit + 1);
+                for (RevCommit commit : logCmd.call()) {
+                    if (items.size() == safeLimit) {
+                        hasMore = true;
+                        break;
+                    }
+                    items.add(toCommitItem(commit));
+                }
+            } catch (NoHeadException e) {
+                // Freshly initialized repositories have 0 commits.
+            }
+            return new GitRepository.CommitPage(items, hasMore);
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
+    private static CommitItem toCommitItem(RevCommit commit) {
+        List<String> parents = new ArrayList<>(commit.getParentCount());
+        for (int i = 0; i < commit.getParentCount(); i++) {
+            parents.add(commit.getParent(i).getName());
+        }
+        return new CommitItem(
+                commit.getName(),
+                commit.abbreviate(7).name(),
+                commit.getFullMessage(),
+                commit.getAuthorIdent().getName(),
+                DateUtils.formatDate(commit.getAuthorIdent().getWhen()),
+                parents
+        );
     }
 
     List<GitFileItem> getFilesInCommit(String commitSha) throws Exception {
