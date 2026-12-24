@@ -2,6 +2,8 @@ package com.cocode.vcode.ide.ui.editor.helper;
 
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.MutableLiveData;
 
 import com.cocode.vcode.ide.git.model.FileStatus;
@@ -9,23 +11,59 @@ import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.Status;
+import org.eclipse.jgit.lib.BranchTrackingStatus;
+import org.eclipse.jgit.lib.Repository;
 
 import java.io.File;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Helper for managing Git operations and status indicators within the editor activity.
+ * Helper for computing Git file statuses, ignored paths, and compact branch summary off the main thread.
  */
 public class EditorGitHelper {
+
+    public static final class GitRepoSummary {
+        public final boolean isGitRepo;
+        @NonNull
+        public final String branchName;
+        public final int aheadCount;
+        public final int behindCount;
+        public final boolean hasConflicts;
+
+        public GitRepoSummary(boolean isGitRepo,
+                              @NonNull String branchName,
+                              int aheadCount,
+                              int behindCount,
+                              boolean hasConflicts) {
+            this.isGitRepo = isGitRepo;
+            this.branchName = branchName;
+            this.aheadCount = aheadCount;
+            this.behindCount = behindCount;
+            this.hasConflicts = hasConflicts;
+        }
+
+        public static final GitRepoSummary NONE = new GitRepoSummary(false, "", 0, 0, false);
+    }
 
     private static final AtomicBoolean STATUS_IN_FLIGHT = new AtomicBoolean(false);
     private static final AtomicBoolean STATUS_PENDING_RERUN = new AtomicBoolean(false);
     private static final AtomicLong STATUS_REQUEST_SEQ = new AtomicLong(0L);
 
-    public static void refreshGitStatuses(File projectRoot, MutableLiveData<Map<String, FileStatus.Type>> gitStatusesLiveData) {
+    public static void refreshGitStatuses(File projectRoot,
+                                          MutableLiveData<Map<String, FileStatus.Type>> gitStatusesLiveData) {
+        refreshGitStatuses(projectRoot, gitStatusesLiveData, null, null);
+    }
+
+    public static void refreshGitStatuses(@Nullable File projectRoot,
+                                          @NonNull MutableLiveData<Map<String, FileStatus.Type>> gitStatusesLiveData,
+                                          @Nullable MutableLiveData<Set<String>> ignoredPathsLiveData,
+                                          @Nullable MutableLiveData<GitRepoSummary> repoSummaryLiveData) {
         if (projectRoot == null) return;
 
         final long seq = STATUS_REQUEST_SEQ.incrementAndGet();
@@ -34,6 +72,12 @@ public class EditorGitHelper {
             ExecutorProvider.getInstance().runOnMain(() -> {
                 if (STATUS_REQUEST_SEQ.get() == seq) {
                     gitStatusesLiveData.setValue(new HashMap<>());
+                    if (ignoredPathsLiveData != null) {
+                        ignoredPathsLiveData.setValue(Collections.emptySet());
+                    }
+                    if (repoSummaryLiveData != null) {
+                        repoSummaryLiveData.setValue(GitRepoSummary.NONE);
+                    }
                 }
             });
             return;
@@ -58,9 +102,37 @@ public class EditorGitHelper {
                     putAllWithAncestors(freshMap, workspaceStatus.getUntracked(), FileStatus.Type.UNTRACKED);
                     putAllWithAncestors(freshMap, workspaceStatus.getConflicting(), FileStatus.Type.CONFLICTED);
 
+                    Set<String> ignored = new LinkedHashSet<>(workspaceStatus.getIgnoredNotInIndex());
+
+                    GitRepoSummary summary = GitRepoSummary.NONE;
+                    if (repoSummaryLiveData != null) {
+                        Repository repo = git.getRepository();
+                        String branch = "";
+                        int ahead = 0;
+                        int behind = 0;
+                        try {
+                            branch = repo.getBranch();
+                            BranchTrackingStatus tracking = BranchTrackingStatus.of(repo, branch);
+                            if (tracking != null) {
+                                ahead = tracking.getAheadCount();
+                                behind = tracking.getBehindCount();
+                            }
+                        } catch (Exception ignoredEx) {
+                        }
+                        boolean hasConflicts = !workspaceStatus.getConflicting().isEmpty();
+                        summary = new GitRepoSummary(true, branch != null ? branch : "", ahead, behind, hasConflicts);
+                    }
+
+                    final GitRepoSummary finalSummary = summary;
                     ExecutorProvider.getInstance().runOnMain(() -> {
                         if (STATUS_REQUEST_SEQ.get() == seq) {
                             gitStatusesLiveData.setValue(freshMap);
+                            if (ignoredPathsLiveData != null) {
+                                ignoredPathsLiveData.setValue(ignored);
+                            }
+                            if (repoSummaryLiveData != null) {
+                                repoSummaryLiveData.setValue(finalSummary);
+                            }
                         }
                     });
                 }
@@ -69,7 +141,7 @@ public class EditorGitHelper {
             } finally {
                 STATUS_IN_FLIGHT.set(false);
                 if (STATUS_PENDING_RERUN.getAndSet(false)) {
-                    refreshGitStatuses(projectRoot, gitStatusesLiveData);
+                    refreshGitStatuses(projectRoot, gitStatusesLiveData, ignoredPathsLiveData, repoSummaryLiveData);
                 }
             }
         });
@@ -80,9 +152,10 @@ public class EditorGitHelper {
                                             FileStatus.Type status) {
         if (paths == null) return;
         for (String path : paths) {
-            if (path == null || path.isEmpty() || path.startsWith("node_modules/") || path.startsWith(".vcode/")) continue;
+            if (path == null || path.isEmpty() || path.startsWith("node_modules/") || path.startsWith(".vcode/")) {
+                continue;
+            }
             map.put(path, status);
-            // Propagate status up to ancestor directory paths so collapsed folders reflect dirty state.
             int slash = path.lastIndexOf('/');
             while (slash > 0) {
                 String dirPath = path.substring(0, slash);

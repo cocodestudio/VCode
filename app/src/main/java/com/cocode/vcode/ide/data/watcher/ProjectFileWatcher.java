@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Monitors the project root directory and subdirectories for filesystem changes
@@ -64,6 +65,13 @@ public class ProjectFileWatcher {
         default void onFileSystemChanged(List<FileChangeEvent> events) {
             onFileSystemChanged();
         }
+
+        /**
+         * Fired when top-level {@code .git} metadata (HEAD, index, merge/rebase markers, or refs/heads)
+         * changes outside the watcher's pause window, e.g. after a terminal {@code git} command.
+         */
+        default void onGitMetadataChanged() {
+        }
     }
 
     private static final int WATCH_MASK = FileObserver.CREATE | FileObserver.DELETE
@@ -82,12 +90,18 @@ public class ProjectFileWatcher {
 
     private static final int MAX_WATCHED_DIRS = 200;
     private static final long DEBOUNCE_DELAY_MS = 250L;
+    private static final long GIT_DEBOUNCE_DELAY_MS = 300L;
     private static final String DEBOUNCE_JOB_KEY = "fs-batch";
+    private static final String GIT_DEBOUNCE_JOB_KEY = "git-meta";
+    private static final Set<String> GIT_METADATA_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "HEAD", "index", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD"
+    )));
 
     private final File projectRoot;
     private final Callback callback;
     private final DebouncedJob<String> debouncedEvents;
     private final Map<String, FileObserver> activeObservers = new ConcurrentHashMap<>();
+    private final List<FileObserver> gitMetaObservers = new CopyOnWriteArrayList<>();
     private final Map<String, FileChangeEvent> pendingChanges = new ConcurrentHashMap<>();
     private final Set<File> pausedDirtyFiles = ConcurrentHashMap.newKeySet();
     private final Set<File> pausedDeletedFiles = ConcurrentHashMap.newKeySet();
@@ -484,6 +498,54 @@ public class ProjectFileWatcher {
         IdeScheduler.getInstance().runOnIo(() -> {
             if (isWatching) {
                 registerObserversRecursive(projectRoot, 0);
+                registerGitMetadataObservers();
+            }
+        });
+    }
+
+    private void registerGitMetadataObservers() {
+        if (!isWatching || projectRoot == null) return;
+        File gitDir = new File(projectRoot, ".git");
+        if (!gitDir.exists() || !gitDir.isDirectory()) return;
+
+        startGitMetaObserver(gitDir, false);
+        File refsHeads = new File(gitDir, "refs/heads");
+        if (refsHeads.exists() && refsHeads.isDirectory()) {
+            startGitMetaObserver(refsHeads, true);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void startGitMetaObserver(@NonNull File dir, boolean anyChild) {
+        int mask = FileObserver.CREATE | FileObserver.DELETE | FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE | FileObserver.MODIFY;
+        FileObserver observer = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ? new FileObserver(dir, mask) {
+                    @Override
+                    public void onEvent(int event, @Nullable String path) {
+                        handleGitMetaEvent(path, anyChild);
+                    }
+                }
+                : new FileObserver(dir.getAbsolutePath(), mask) {
+                    @Override
+                    public void onEvent(int event, @Nullable String path) {
+                        handleGitMetaEvent(path, anyChild);
+                    }
+                };
+        try {
+            observer.startWatching();
+            gitMetaObservers.add(observer);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void handleGitMetaEvent(@Nullable String path, boolean anyChild) {
+        if (!isWatching || isPaused || debouncedEvents == null || callback == null) return;
+        if (!anyChild && (path == null || !GIT_METADATA_NAMES.contains(path))) {
+            return;
+        }
+        debouncedEvents.schedule(GIT_DEBOUNCE_JOB_KEY, GIT_DEBOUNCE_DELAY_MS, () -> {
+            if (isWatching && !isPaused) {
+                callback.onGitMetadataChanged();
             }
         });
     }
@@ -498,11 +560,19 @@ public class ProjectFileWatcher {
         COORDINATOR_PAUSE_COUNTS.remove(this);
         if (debouncedEvents != null) {
             debouncedEvents.cancel(DEBOUNCE_JOB_KEY);
+            debouncedEvents.cancel(GIT_DEBOUNCE_JOB_KEY);
         }
         pendingChanges.clear();
         pausedDirtyFiles.clear();
         pausedDeletedFiles.clear();
         pausedNewDirs.clear();
+        for (FileObserver observer : gitMetaObservers) {
+            try {
+                observer.stopWatching();
+            } catch (Exception ignored) {
+            }
+        }
+        gitMetaObservers.clear();
         for (FileObserver observer : activeObservers.values()) {
             try {
                 observer.stopWatching();

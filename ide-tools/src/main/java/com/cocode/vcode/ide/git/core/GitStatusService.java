@@ -21,7 +21,14 @@ import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.util.io.DisabledOutputStream;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -84,6 +91,85 @@ final class GitStatusService {
             return git.status().call();
         } finally {
             handle.releaseRead();
+        }
+    }
+
+    @NonNull
+    Set<String> getIgnoredPaths() {
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null) {
+                return Collections.emptySet();
+            }
+            Status status = git.status().call();
+            return new LinkedHashSet<>(status.getIgnoredNotInIndex());
+        } catch (Exception ignored) {
+            return Collections.emptySet();
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
+    void addToGitIgnore(@NonNull String relPath) throws Exception {
+        String normalized = relPath.replace('\\', '/').trim();
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        while (normalized.startsWith("/")) {
+            normalized = normalized.substring(1);
+        }
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("Path must not be empty");
+        }
+        if (normalized.equals("..") || normalized.startsWith("../")
+                || normalized.contains("/../") || normalized.endsWith("/..")) {
+            throw new SecurityException("Path traversal is not allowed in .gitignore: " + relPath);
+        }
+
+        handle.acquireWrite();
+        try {
+            handle.checkClosed();
+            File workTree = handle.resolveWorkTree();
+            if (workTree == null) {
+                throw new IllegalStateException("Repository work tree is unavailable");
+            }
+            File gitIgnoreFile = new File(workTree, ".gitignore");
+            List<String> lines = new ArrayList<>();
+            boolean endsWithNewline = true;
+            if (gitIgnoreFile.exists()) {
+                byte[] bytes = new byte[(int) gitIgnoreFile.length()];
+                int readTotal = 0;
+                try (FileInputStream fis = new FileInputStream(gitIgnoreFile)) {
+                    while (readTotal < bytes.length) {
+                        int read = fis.read(bytes, readTotal, bytes.length - readTotal);
+                        if (read < 0) break;
+                        readTotal += read;
+                    }
+                }
+                String existing = new String(bytes, 0, readTotal, StandardCharsets.UTF_8);
+                endsWithNewline = existing.isEmpty() || existing.endsWith("\n");
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(new FileInputStream(gitIgnoreFile), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        lines.add(line);
+                        if (line.trim().equals(normalized)) {
+                            return;
+                        }
+                    }
+                }
+            }
+            try (BufferedWriter writer = new BufferedWriter(
+                    new OutputStreamWriter(new FileOutputStream(gitIgnoreFile, true), StandardCharsets.UTF_8))) {
+                if (!endsWithNewline) {
+                    writer.newLine();
+                }
+                writer.write(normalized);
+                writer.newLine();
+            }
+        } finally {
+            handle.releaseWrite();
         }
     }
 

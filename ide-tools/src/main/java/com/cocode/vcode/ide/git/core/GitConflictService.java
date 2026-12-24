@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.git.core;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.git.model.ConflictBlock;
+import com.cocode.vcode.ide.git.model.ConflictReplacement;
 
 import org.eclipse.jgit.api.CheckoutCommand;
 import org.eclipse.jgit.api.Git;
@@ -19,6 +21,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -240,6 +243,135 @@ final class GitConflictService {
         }
         String joined = String.join(lineEnding, output);
         return hadTrailingNewline ? joined + lineEnding : joined;
+    }
+
+    /**
+     * Scans {@code content} in a single linear pass for standard 2-way and diff3 conflict blocks.
+     */
+    @NonNull
+    public static List<ConflictBlock> findConflictBlocks(@Nullable String content) {
+        if (content == null || content.isEmpty() || !content.contains("<<<<<<<")) {
+            return Collections.emptyList();
+        }
+
+        List<ConflictBlock> blocks = new ArrayList<>();
+        int len = content.length();
+        int lineIdx = 0;
+        int pos = 0;
+
+        int startLine = -1;
+        int baseLine = -1;
+        int separatorLine = -1;
+        String currentLabel = "";
+
+        while (pos <= len) {
+            int nl = content.indexOf('\n', pos);
+            int lineEnd = nl >= 0 ? nl : len;
+            int contentEnd = (lineEnd > pos && content.charAt(lineEnd - 1) == '\r') ? lineEnd - 1 : lineEnd;
+            String line = content.substring(pos, contentEnd);
+
+            if (startLine < 0) {
+                if (line.startsWith("<<<<<<<")) {
+                    startLine = lineIdx;
+                    baseLine = -1;
+                    separatorLine = -1;
+                    currentLabel = line.substring(7).trim();
+                }
+            } else if (separatorLine < 0) {
+                if (baseLine < 0 && line.startsWith("|||||||")) {
+                    baseLine = lineIdx;
+                } else if ("=======".equals(line) || line.startsWith("======= ")) {
+                    separatorLine = lineIdx;
+                }
+            } else if (line.startsWith(">>>>>>>")) {
+                String incomingLabel = line.substring(7).trim();
+                blocks.add(new ConflictBlock(
+                        blocks.size(), startLine, baseLine, separatorLine, lineIdx, currentLabel, incomingLabel));
+                startLine = -1;
+                baseLine = -1;
+                separatorLine = -1;
+                currentLabel = "";
+            }
+
+            if (nl < 0) break;
+            pos = nl + 1;
+            lineIdx++;
+        }
+        return blocks;
+    }
+
+    /**
+     * Resolves strictly the conflict block at {@code blockIndex}, preserving line endings and
+     * leaving every other conflict block untouched.
+     */
+    @NonNull
+    public static String resolveSingleConflictBlock(@NonNull String content,
+                                                    int blockIndex,
+                                                    @NonNull GitRepository.ConflictStrategy strategy) {
+        List<ConflictBlock> blocks = findConflictBlocks(content);
+        if (blockIndex < 0 || blockIndex >= blocks.size()) {
+            return content;
+        }
+        ConflictReplacement edit = resolveConflictBlockReplacement(content, blocks.get(blockIndex), strategy);
+        return content.substring(0, edit.getStartOffset())
+                + edit.getReplacementText()
+                + content.substring(edit.getEndOffset());
+    }
+
+    /**
+     * Computes an exact character-offset replacement for a single conflict block so editors
+     * can apply the resolution through their native undoable range-replace API.
+     */
+    @NonNull
+    public static ConflictReplacement resolveConflictBlockReplacement(
+            @NonNull String content,
+            @NonNull ConflictBlock block,
+            @NonNull GitRepository.ConflictStrategy strategy) {
+        int len = content.length();
+        int lineStart = 0;
+        int lineIdx = 0;
+        int blockStartOffset = -1;
+        int blockEndOffset = -1;
+
+        int oursEndLine = block.getBaseLine() >= 0 ? block.getBaseLine() : block.getSeparatorLine();
+        StringBuilder ours = new StringBuilder();
+        StringBuilder theirs = new StringBuilder();
+
+        while (lineStart <= len) {
+            int nl = content.indexOf('\n', lineStart);
+            int lineEndWithBreak = nl >= 0 ? nl + 1 : len;
+
+            if (lineIdx == block.getStartLine()) {
+                blockStartOffset = lineStart;
+            }
+            if (lineIdx > block.getStartLine() && lineIdx < oursEndLine) {
+                ours.append(content, lineStart, lineEndWithBreak);
+            } else if (lineIdx > block.getSeparatorLine() && lineIdx < block.getEndLine()) {
+                theirs.append(content, lineStart, lineEndWithBreak);
+            }
+            if (lineIdx == block.getEndLine()) {
+                blockEndOffset = lineEndWithBreak;
+                break;
+            }
+
+            if (nl < 0) break;
+            lineStart = lineEndWithBreak;
+            lineIdx++;
+        }
+
+        if (blockStartOffset < 0 || blockEndOffset < blockStartOffset) {
+            return new ConflictReplacement(0, 0, "");
+        }
+
+        String replacement;
+        if (strategy == GitRepository.ConflictStrategy.OURS) {
+            replacement = ours.toString();
+        } else if (strategy == GitRepository.ConflictStrategy.THEIRS) {
+            replacement = theirs.toString();
+        } else {
+            replacement = ours.toString() + theirs.toString();
+        }
+        return new ConflictReplacement(blockStartOffset, blockEndOffset, replacement);
     }
 
     private static boolean containsConflictMarkers(@NonNull String text) {

@@ -1,12 +1,21 @@
 package com.cocode.vcode.ide.git.core;
 
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.git.model.GitLineChange;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
+import org.eclipse.jgit.diff.Edit;
+import org.eclipse.jgit.diff.EditList;
+import org.eclipse.jgit.diff.HistogramDiff;
+import org.eclipse.jgit.diff.RawText;
+import org.eclipse.jgit.diff.RawTextComparator;
 import org.eclipse.jgit.dircache.DirCacheIterator;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -15,6 +24,7 @@ import org.eclipse.jgit.treewalk.AbstractTreeIterator;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
+import org.eclipse.jgit.treewalk.TreeWalk;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -22,6 +32,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -30,9 +42,11 @@ import java.util.List;
 final class GitDiffService {
 
     static final int MAX_DIFF_BYTES = 1_048_576;
+    static final int MAX_GUTTER_DIFF_BYTES = 512 * 1024;
     static final String DIFF_TRUNCATED_MARKER = "\n@@ Diff truncated (exceeds 1 MB) @@\n";
     static final String BINARY_DIFF_MARKER = "Binary files differ\n";
     private static final int BINARY_SNIFF_BYTES = 8192;
+    private static final HistogramDiff HISTOGRAM_DIFF = new HistogramDiff();
 
     static class DiffTruncatedException extends IOException {
         DiffTruncatedException() {
@@ -118,6 +132,89 @@ final class GitDiffService {
 
     GitDiffService(@NonNull GitRepoHandle handle) {
         this.handle = handle;
+    }
+
+    /**
+     * Computes sorted 0-based line change ranges comparing {@code currentContent} against HEAD.
+     * Reads HEAD blob bytes briefly under {@code repoLock.readLock()} and runs HistogramDiff off-lock.
+     * Returns an empty list for unborn repos, untracked files, binary blobs, or buffers above 512 KB.
+     */
+    @NonNull
+    List<GitLineChange> computeLineChanges(@Nullable String relPath, @Nullable String currentContent) {
+        if (relPath == null || relPath.isEmpty() || currentContent == null
+                || currentContent.length() > MAX_GUTTER_DIFF_BYTES) {
+            return Collections.emptyList();
+        }
+        String normalizedPath = relPath.replace('\\', '/');
+        byte[] headBytes;
+
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null || git.getRepository() == null) {
+                return Collections.emptyList();
+            }
+            Repository repository = git.getRepository();
+            ObjectId headId = repository.resolve(Constants.HEAD);
+            if (headId == null) {
+                return Collections.emptyList();
+            }
+            try (RevWalk revWalk = new RevWalk(repository)) {
+                RevCommit headCommit = revWalk.parseCommit(headId);
+                try (TreeWalk treeWalk = TreeWalk.forPath(repository, normalizedPath, headCommit.getTree())) {
+                    if (treeWalk == null) {
+                        // Untracked or newly added file not in HEAD — avoid painting the whole gutter green.
+                        return Collections.emptyList();
+                    }
+                    ObjectLoader loader = repository.open(treeWalk.getObjectId(0));
+                    if (loader.getSize() > MAX_GUTTER_DIFF_BYTES) {
+                        return Collections.emptyList();
+                    }
+                    headBytes = loader.getBytes();
+                }
+            }
+        } catch (Exception ignored) {
+            return Collections.emptyList();
+        } finally {
+            handle.releaseRead();
+        }
+
+        if (RawText.isBinary(headBytes)) {
+            return Collections.emptyList();
+        }
+        byte[] currentBytes = currentContent.getBytes(StandardCharsets.UTF_8);
+        if (RawText.isBinary(currentBytes)) {
+            return Collections.emptyList();
+        }
+
+        RawText headText = new RawText(headBytes);
+        RawText currentText = new RawText(currentBytes);
+        EditList edits = HISTOGRAM_DIFF.diff(RawTextComparator.DEFAULT, headText, currentText);
+        if (edits.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        int maxLine = Math.max(0, currentText.size() - 1);
+        List<GitLineChange> changes = new ArrayList<>(edits.size());
+        for (Edit edit : edits) {
+            Edit.Type editType = edit.getType();
+            if (editType == Edit.Type.EMPTY) {
+                continue;
+            }
+            if (editType == Edit.Type.DELETE) {
+                int anchor = Math.max(0, Math.min(edit.getBeginB(), maxLine));
+                changes.add(new GitLineChange(anchor, anchor, GitLineChange.Type.DELETED));
+            } else if (editType == Edit.Type.INSERT) {
+                int start = Math.max(0, edit.getBeginB());
+                int end = Math.max(start, Math.min(edit.getEndB() - 1, maxLine));
+                changes.add(new GitLineChange(start, end, GitLineChange.Type.ADDED));
+            } else if (editType == Edit.Type.REPLACE) {
+                int start = Math.max(0, edit.getBeginB());
+                int end = Math.max(start, Math.min(edit.getEndB() - 1, maxLine));
+                changes.add(new GitLineChange(start, end, GitLineChange.Type.MODIFIED));
+            }
+        }
+        return changes;
     }
 
     String getFileDiff(String path, boolean staged) throws Exception {

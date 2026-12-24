@@ -47,6 +47,8 @@ public final class EditorRenderer {
     private static final float WAVE_SEGMENT_WIDTH = 40f;
     private static final float WAVE_AMPLITUDE = 4f;
     private static final String DEFAULT_FOLD_PILL_LABEL = "\u22EF";
+    private static final GutterDiffMarker.ConflictHighlightRange[] EMPTY_CONFLICT_RANGES =
+            new GutterDiffMarker.ConflictHighlightRange[0];
 
     private final EditorState state;
     private final VisualLayoutEngine layout;
@@ -69,6 +71,12 @@ public final class EditorRenderer {
     private final Paint foldPillBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint foldPillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint foldPillDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint conflictBgPaint = new Paint();
+    private GutterDiffMarker.ConflictHighlightRange[] conflictRanges = EMPTY_CONFLICT_RANGES;
+    private int conflictCurrentTint;
+    private int conflictCurrentHeaderTint;
+    private int conflictIncomingTint;
+    private int conflictIncomingHeaderTint;
 
     private final Path staticWavePath = new Path();
     private final RectF snippetHighlightRect = new RectF();
@@ -158,6 +166,12 @@ public final class EditorRenderer {
         this.cachedWarningColor = ContextCompat.getColor(context, R.color.vcode_accent_warning);
         this.cachedInfoColor = ContextCompat.getColor(context, R.color.vcode_accent_primary);
         this.cachedBracketHighlightColor = ContextCompat.getColor(context, R.color.vcode_bracket_match_bg);
+        int successColor = ContextCompat.getColor(context, R.color.vcode_accent_success);
+        this.conflictCurrentTint = (successColor & 0x00FFFFFF) | 0x1A000000;
+        this.conflictCurrentHeaderTint = (successColor & 0x00FFFFFF) | 0x2E000000;
+        this.conflictIncomingTint = (this.cachedInfoColor & 0x00FFFFFF) | 0x1A000000;
+        this.conflictIncomingHeaderTint = (this.cachedInfoColor & 0x00FFFFFF) | 0x2E000000;
+        this.conflictBgPaint.setStyle(Paint.Style.FILL);
         this.rainbowColors = new int[]{
                 ContextCompat.getColor(context, R.color.vcode_rainbow_1),
                 ContextCompat.getColor(context, R.color.vcode_rainbow_2),
@@ -226,6 +240,55 @@ public final class EditorRenderer {
         layout.updateFontMetrics(lineHeightPx, charWidth, spaceWidth);
     }
 
+    /**
+     * Replaces sorted merge-conflict highlight ranges rendered behind editor text.
+     */
+    public void setConflictRanges(@Nullable List<GutterDiffMarker.ConflictHighlightRange> ranges) {
+        if (ranges == null || ranges.isEmpty()) {
+            conflictRanges = EMPTY_CONFLICT_RANGES;
+            return;
+        }
+        conflictRanges = ranges.toArray(new GutterDiffMarker.ConflictHighlightRange[0]);
+    }
+
+    private void drawConflictBackgrounds(@NonNull Canvas canvas,
+                                         int firstLine,
+                                         int lastLine,
+                                         int scrollX,
+                                         int viewW,
+                                         float paddingTop,
+                                         boolean wordWrap) {
+        int idx = GutterDiffMarker.ConflictHighlightRange.findFirstVisibleConflictIndex(conflictRanges, firstLine);
+        for (; idx < conflictRanges.length; idx++) {
+            GutterDiffMarker.ConflictHighlightRange r = conflictRanges[idx];
+            if (r.startLine > lastLine) {
+                break;
+            }
+            int from = Math.max(firstLine, r.startLine);
+            int to = Math.min(lastLine, r.endLine);
+            for (int line = from; line <= to; line++) {
+                if (state.isLineInsideCollapsedBlock(line)) {
+                    continue;
+                }
+                int color;
+                if (line == r.startLine) {
+                    color = conflictCurrentHeaderTint;
+                } else if (line < r.separatorLine) {
+                    color = conflictCurrentTint;
+                } else if (line == r.endLine) {
+                    color = conflictIncomingHeaderTint;
+                } else {
+                    color = conflictIncomingTint;
+                }
+                conflictBgPaint.setColor(color);
+                int visualRow = layout.visualRowOf(line);
+                int subRows = wordWrap ? layout.getSubRowCount(line) : 1;
+                float top = paddingTop + visualRow * lineHeightPx;
+                canvas.drawRect(scrollX, top, scrollX + viewW, top + subRows * lineHeightPx, conflictBgPaint);
+            }
+        }
+    }
+
     public void draw(@NonNull Canvas canvas,
                      int scrollX,
                      int scrollY,
@@ -248,6 +311,11 @@ public final class EditorRenderer {
         ContentPosition selectionAnchor = state.getSelectionAnchor();
         boolean wordWrap = state.getConfig().wordWrap;
         int tabSize = state.getConfig().tabSize;
+
+        // 1a. Translucent tint bands for merge conflict blocks (sorted, O(log C) lookup)
+        if (conflictRanges.length > 0) {
+            drawConflictBackgrounds(canvas, firstLine, lastLine, scrollX, viewW, paddingTop, wordWrap);
+        }
 
         // 1. Line highlight for cursor line
         if (isFocused) {

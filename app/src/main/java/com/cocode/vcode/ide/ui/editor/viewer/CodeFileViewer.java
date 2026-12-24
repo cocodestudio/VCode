@@ -8,6 +8,7 @@ import java.io.File;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -28,13 +29,20 @@ import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
+import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.git.model.ConflictBlock;
+import com.cocode.vcode.ide.git.model.ConflictReplacement;
+import com.cocode.vcode.ide.git.model.GitLineChange;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
+import com.cocode.vcode.ide.ui.editor.InlineConflictBarView;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.CodeEditorLayout;
+import com.cocode.vcode.ide.views.LineNumberView;
+import com.cocode.vcode.ide.views.editor.GutterDiffMarker;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -49,20 +57,26 @@ public class CodeFileViewer implements IFileViewer {
 
     private static final long BREADCRUMB_CACHE_HIT_DEBOUNCE_MS = 40L;
     private static final long BREADCRUMB_PARSE_DEBOUNCE_MS = 160L;
+    private static final long GUTTER_GIT_DEBOUNCE_MS = 350L;
 
     private final Handler jsonValidationHandler = new Handler(Looper.getMainLooper());
     private final Handler breadcrumbHandler = new Handler(Looper.getMainLooper());
+    private final Handler gitGutterHandler = new Handler(Looper.getMainLooper());
     private final LspEditorBridge lspBridge = new LspEditorBridge();
     private final Runnable autoSaveValidationRunnable = this::performAutoSaveAndSnapshot;
     private final Runnable breadcrumbRunnable = this::resolveBreadcrumbSymbols;
+    private final Runnable gitGutterRunnable = this::refreshGutterAndConflicts;
     private final Runnable cursorChangeListener = this::onCursorMovedDebounced;
     private FrameLayout viewContainer;
+    private InlineConflictBarView conflictBar;
     private CodeEditorLayout editorLayout;
     private CodeEditText codeEditText;
     private EditorFile currentFile;
     private EditorViewModel viewModel;
     private IEditorCallback editorCallback;
     private boolean isPositionRestoring = false;
+    private List<ConflictBlock> activeConflictBlocks = Collections.emptyList();
+    private int activeConflictIndex = 0;
 
     private String cachedSymbolUri;
     private long cachedSymbolDocVersion = -1L;
@@ -97,12 +111,42 @@ public class CodeFileViewer implements IFileViewer {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
 
-            editorLayout = new CodeEditorLayout(context);
-            editorLayout.setLayoutParams(new FrameLayout.LayoutParams(
+            LinearLayout verticalStack = new LinearLayout(context);
+            verticalStack.setOrientation(LinearLayout.VERTICAL);
+            verticalStack.setLayoutParams(new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
 
-            container.addView(editorLayout);
+            conflictBar = new InlineConflictBarView(context);
+            conflictBar.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            conflictBar.setListener(new InlineConflictBarView.Listener() {
+                @Override
+                public void onNavigatePrevious() {
+                    navigateConflict(-1);
+                }
+
+                @Override
+                public void onNavigateNext() {
+                    navigateConflict(1);
+                }
+
+                @Override
+                public void onResolve(@NonNull GitRepository.ConflictStrategy strategy) {
+                    resolveActiveConflictBlock(strategy);
+                }
+            });
+            verticalStack.addView(conflictBar);
+
+            editorLayout = new CodeEditorLayout(context);
+            editorLayout.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f));
+            verticalStack.addView(editorLayout);
+
+            container.addView(verticalStack);
 
             this.viewContainer = container;
             codeEditText = editorLayout.getCodeEditText();
@@ -404,8 +448,151 @@ public class CodeFileViewer implements IFileViewer {
         flushContentToViewModel();
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
+        gitGutterHandler.removeCallbacksAndMessages(null);
         cancelActiveSymbolRequest();
         dismissAllPopups();
+    }
+
+    /**
+     * Triggers an immediate debounced refresh of Git gutter diff bars and conflict highlights.
+     */
+    public void scheduleGitGutterRefresh() {
+        gitGutterHandler.removeCallbacks(gitGutterRunnable);
+        gitGutterHandler.postDelayed(gitGutterRunnable, GUTTER_GIT_DEBOUNCE_MS);
+    }
+
+    private void refreshGutterAndConflicts() {
+        if (currentFile == null || codeEditText == null || viewModel == null) {
+            return;
+        }
+        if (codeEditText.isSettingText() || isPositionRestoring) {
+            return;
+        }
+        final File targetFile = currentFile.getFile();
+        final File projectRoot = viewModel.getProjectRoot();
+        final EditorFile capturedFile = currentFile;
+        final long version = getCurrentContentVersion();
+        final String content = codeEditText.getTextAsString();
+
+        if (targetFile == null || projectRoot == null || currentFile.isBinaryAsset() || currentFile.isVirtual()) {
+            clearGitDecorations();
+            return;
+        }
+
+        final String relPath = FileUtils.getRelativePath(projectRoot, targetFile);
+        final boolean hasGitDir = new File(projectRoot, ".git").exists();
+
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            List<ConflictBlock> blocks = GitRepository.findConflictBlocks(content);
+            List<GutterDiffMarker.ConflictHighlightRange> conflictRanges = new ArrayList<>(blocks.size());
+            for (ConflictBlock b : blocks) {
+                conflictRanges.add(new GutterDiffMarker.ConflictHighlightRange(
+                        b.getStartLine(), b.getSeparatorLine(), b.getEndLine()));
+            }
+
+            List<GutterDiffMarker> gutterMarkers = Collections.emptyList();
+            if (hasGitDir && relPath != null && !relPath.isEmpty()) {
+                GitRepository repo = new GitRepository();
+                try {
+                    repo.openRepository(projectRoot);
+                    List<GitLineChange> lineChanges = repo.computeLineChanges(relPath, content);
+                    if (!lineChanges.isEmpty()) {
+                        gutterMarkers = new ArrayList<>(lineChanges.size());
+                        for (GitLineChange ch : lineChanges) {
+                            GutterDiffMarker.Kind kind;
+                            if (ch.getType() == GitLineChange.Type.ADDED) {
+                                kind = GutterDiffMarker.Kind.ADDED;
+                            } else if (ch.getType() == GitLineChange.Type.DELETED) {
+                                kind = GutterDiffMarker.Kind.DELETED;
+                            } else {
+                                kind = GutterDiffMarker.Kind.MODIFIED;
+                            }
+                            gutterMarkers.add(new GutterDiffMarker(ch.getStartLine(), ch.getEndLine(), kind));
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    repo.close();
+                }
+            }
+
+            final List<GutterDiffMarker> finalMarkers = gutterMarkers;
+            ExecutorProvider.getInstance().runOnMain(() -> {
+                if (currentFile != capturedFile || codeEditText == null || getCurrentContentVersion() != version) {
+                    return;
+                }
+                LineNumberView lnv = editorLayout != null ? editorLayout.getLineNumberView() : null;
+                if (lnv != null) {
+                    lnv.setDiffMarkers(finalMarkers);
+                }
+                codeEditText.setConflictRanges(conflictRanges);
+                activeConflictBlocks = blocks;
+                updateConflictBarForCursor();
+            });
+        });
+    }
+
+    private void clearGitDecorations() {
+        activeConflictBlocks = Collections.emptyList();
+        activeConflictIndex = 0;
+        if (conflictBar != null) {
+            conflictBar.updateState(0, 0);
+        }
+        if (editorLayout != null && editorLayout.getLineNumberView() != null) {
+            editorLayout.getLineNumberView().setDiffMarkers(Collections.emptyList());
+        }
+        if (codeEditText != null) {
+            codeEditText.setConflictRanges(Collections.emptyList());
+        }
+    }
+
+    private void updateConflictBarForCursor() {
+        if (conflictBar == null || codeEditText == null) {
+            return;
+        }
+        if (activeConflictBlocks.isEmpty()) {
+            conflictBar.updateState(0, 0);
+            return;
+        }
+        int cursorLine = Math.max(0, codeEditText.getCurrentLine() - 1);
+        for (int i = 0; i < activeConflictBlocks.size(); i++) {
+            ConflictBlock b = activeConflictBlocks.get(i);
+            if (cursorLine >= b.getStartLine() && cursorLine <= b.getEndLine()) {
+                activeConflictIndex = i;
+                break;
+            }
+        }
+        if (activeConflictIndex >= activeConflictBlocks.size()) {
+            activeConflictIndex = 0;
+        }
+        conflictBar.updateState(activeConflictIndex, activeConflictBlocks.size());
+    }
+
+    private void navigateConflict(int delta) {
+        if (codeEditText == null || activeConflictBlocks.isEmpty()) {
+            return;
+        }
+        int size = activeConflictBlocks.size();
+        activeConflictIndex = (activeConflictIndex + delta + size) % size;
+        ConflictBlock target = activeConflictBlocks.get(activeConflictIndex);
+        codeEditText.goToLine(target.getStartLine() + 1);
+        if (conflictBar != null) {
+            conflictBar.updateState(activeConflictIndex, size);
+        }
+    }
+
+    private void resolveActiveConflictBlock(@NonNull GitRepository.ConflictStrategy strategy) {
+        if (codeEditText == null || activeConflictBlocks.isEmpty()) {
+            return;
+        }
+        int safeIdx = Math.max(0, Math.min(activeConflictIndex, activeConflictBlocks.size() - 1));
+        ConflictBlock block = activeConflictBlocks.get(safeIdx);
+        String content = codeEditText.getTextAsString();
+        ConflictReplacement edit = GitRepository.resolveConflictBlockReplacement(content, block, strategy);
+        if (edit.getEndOffset() > edit.getStartOffset()) {
+            codeEditText.replaceRange(edit.getStartOffset(), edit.getEndOffset(), edit.getReplacementText());
+            scheduleGitGutterRefresh();
+        }
     }
 
     @Override
@@ -428,6 +615,7 @@ public class CodeFileViewer implements IFileViewer {
     public void destroy() {
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
+        gitGutterHandler.removeCallbacksAndMessages(null);
         invalidateSymbolCache();
         if (editorLayout != null && editorLayout.getSelectionToolbar() != null) {
             editorLayout.getSelectionToolbar().hideImmediate();
@@ -630,6 +818,8 @@ public class CodeFileViewer implements IFileViewer {
 
         breadcrumbHandler.removeCallbacks(breadcrumbRunnable);
         breadcrumbHandler.postDelayed(breadcrumbRunnable, delayMs);
+        updateConflictBarForCursor();
+        scheduleGitGutterRefresh();
     }
 
     private void resolveBreadcrumbSymbols() {

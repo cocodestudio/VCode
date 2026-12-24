@@ -3,11 +3,17 @@ package com.cocode.vcode.ide.ui.editor;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
@@ -17,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.OneShotPreDrawListener;
 import androidx.drawerlayout.widget.DrawerLayout;
@@ -45,6 +52,7 @@ import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.editor.helper.ServerNotificationHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer;
+import com.cocode.vcode.ide.ui.git.GitActivity;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
@@ -121,6 +129,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean hasPausedOnce = false;
     private boolean hasReportedFullyDrawn = false;
     private boolean stage2Started = false;
+    private LinearLayout gitBranchPill;
+    private TextView gitBranchPillText;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -202,6 +212,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         setupFragments();
         setupFloatingPreviewStyles();
+        setupGitBranchPill();
         setupListeners();
         setupObservers();
         IdeEventBus.getInstance().publish(new ProjectEvent.ProjectLoadedEvent(projectDirectory, projectName));
@@ -302,6 +313,95 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             ft.replace(binding.drawerContainer.getId(), new FileTreeFragment());
             ft.commit();
         }
+    }
+
+    private void setupGitBranchPill() {
+        if (!(binding.tvProjectName.getParent() instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout headerRow = (LinearLayout) binding.tvProjectName.getParent();
+        float density = getResources().getDisplayMetrics().density;
+        int dp2 = (int) (2 * density);
+        int dp4 = (int) (4 * density);
+        int dp6 = (int) (6 * density);
+        int dp12 = (int) (12 * density);
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp6, dp2, dp6, dp2);
+        pill.setVisibility(View.GONE);
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(dp6);
+        int primary = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
+        bg.setColor((primary & 0x00FFFFFF) | 0x1A000000);
+        bg.setStroke(Math.max(1, (int) density), (primary & 0x00FFFFFF) | 0x44000000);
+        pill.setBackground(bg);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(dp6);
+        lp.setMarginEnd(dp4);
+        pill.setLayoutParams(lp);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_code_branch);
+        icon.setColorFilter(primary);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp12, dp12);
+        iconLp.setMarginEnd(dp4);
+        icon.setLayoutParams(iconLp);
+        pill.addView(icon);
+
+        TextView label = new TextView(this);
+        label.setTypeface(FontManager.getInstance().getUiMedium(this));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        label.setTextColor(primary);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setMaxWidth((int) (108 * density));
+        pill.addView(label);
+
+        pill.setOnClickListener(v -> {
+            if (projectDirectory != null) {
+                Intent gitIntent = new Intent(this, GitActivity.class);
+                gitIntent.putExtra("project_path", projectDirectory.getAbsolutePath());
+                gitIntent.putExtra("project_name", binding.tvProjectName.getText().toString());
+                AppSettings settings = viewModel.getSettingsLiveData().getValue();
+                if (settings != null && settings.gitDefaultBranch != null) {
+                    gitIntent.putExtra("default_branch", settings.gitDefaultBranch);
+                }
+                startActivity(gitIntent);
+            }
+        });
+
+        int insertIndex = headerRow.indexOfChild(binding.tvProjectName) + 1;
+        headerRow.addView(pill, insertIndex);
+        this.gitBranchPill = pill;
+        this.gitBranchPillText = label;
+
+        viewModel.getGitRepoSummary().observe(this, summary -> {
+            if (gitBranchPill == null || gitBranchPillText == null) return;
+            if (summary == null || !summary.isGitRepo || summary.branchName.isEmpty()) {
+                gitBranchPill.setVisibility(View.GONE);
+                return;
+            }
+            StringBuilder sb = new StringBuilder(summary.branchName);
+            if (summary.aheadCount > 0) {
+                sb.append(" \u2191").append(summary.aheadCount);
+            }
+            if (summary.behindCount > 0) {
+                sb.append(" \u2193").append(summary.behindCount);
+            }
+            gitBranchPillText.setText(sb.toString());
+            gitBranchPill.setVisibility(View.VISIBLE);
+
+            IFileViewer viewer = viewerCoordinator.getActiveViewer();
+            if (viewer instanceof CodeFileViewer) {
+                ((CodeFileViewer) viewer).scheduleGitGutterRefresh();
+            }
+        });
     }
 
     private void setupFloatingPreviewStyles() {

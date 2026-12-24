@@ -68,6 +68,7 @@ import com.cocode.vcode.ide.views.editor.EditorInputController;
 import com.cocode.vcode.ide.views.editor.EditorNavigationController;
 import com.cocode.vcode.ide.views.editor.EditorPopupCoordinator;
 import com.cocode.vcode.ide.views.editor.EditorRenderer;
+import com.cocode.vcode.ide.views.editor.GutterDiffMarker;
 import com.cocode.vcode.ide.views.editor.EditorSnippetCoordinator;
 import com.cocode.vcode.ide.views.editor.EditorState;
 import com.cocode.vcode.ide.views.editor.EditorTouchController;
@@ -416,6 +417,13 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     @Override public void syncMetrics(float sizeSp, float cw, float sw, int lhp) { fontSizeSp = sizeSp; charWidth = cw; spaceWidth = sw; lineHeightPx = lhp; }
     @NonNull @Override public String getSnippetChoiceLabel() { return getContext().getString(R.string.vcode_snippet_choice); }
     @Nullable @Override public EditorRenderer getRenderer() { return renderer; }
+
+    public void setConflictRanges(@Nullable List<GutterDiffMarker.ConflictHighlightRange> ranges) {
+        if (renderer != null) {
+            renderer.setConflictRanges(ranges);
+            invalidate();
+        }
+    }
     @Nullable @Override public EditorPopupCoordinator getPopupCoordinator() { return popupCoordinator; }
     @Nullable @Override public EditorHighlightController getHighlightController() { return highlightController; }
     @Nullable @Override public EditorSnippetCoordinator getSnippetCoordinator() { return snippetCoordinator; }

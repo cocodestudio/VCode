@@ -83,6 +83,11 @@ public final class FileActionController {
             public void onFileSystemChanged(List<ProjectFileWatcher.FileChangeEvent> events) {
                 FileActionController.this.onFileSystemChanged(events, viewModel);
             }
+
+            @Override
+            public void onGitMetadataChanged() {
+                viewModel.refreshGitStatuses();
+            }
         });
         projectFileWatcher.startWatching();
     }

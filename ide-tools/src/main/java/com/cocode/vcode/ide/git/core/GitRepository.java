@@ -6,7 +6,10 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.git.model.CommitInfo;
 import com.cocode.vcode.ide.git.model.CommitItem;
+import com.cocode.vcode.ide.git.model.ConflictBlock;
+import com.cocode.vcode.ide.git.model.ConflictReplacement;
 import com.cocode.vcode.ide.git.model.GitFileItem;
+import com.cocode.vcode.ide.git.model.GitLineChange;
 
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.Status;
@@ -171,6 +174,8 @@ public class GitRepository {
     public void unstageAll() throws Exception { statusService.unstageAll(); }
     public void discardFile(String path) throws Exception { statusService.discardFile(path); }
     public void discardAll() throws Exception { statusService.discardAll(); }
+    public void addToGitIgnore(@NonNull String relPath) throws Exception { statusService.addToGitIgnore(relPath); }
+    @NonNull public Set<String> getIgnoredPaths() { return statusService.getIgnoredPaths(); }
     @Nullable public ObjectId getHeadObjectId() { return commitService.getHeadObjectId(); }
     @NonNull public Set<String> getWorkingTreeChangedPaths() { return statusService.getWorkingTreeChangedPaths(); }
 
@@ -186,6 +191,7 @@ public class GitRepository {
     public List<GitFileItem> getFilesInCommit(String commitSha) throws Exception { return commitService.getFilesInCommit(commitSha); }
     public String getCommitFileDiff(String commitSha, String path) throws Exception { return diffService.getCommitFileDiff(commitSha, path); }
     public String getDiffBetweenRefsForFile(String oldRef, String newRef, String path) throws Exception { return diffService.getDiffBetweenRefsForFile(oldRef, newRef, path); }
+    @NonNull public List<GitLineChange> computeLineChanges(@Nullable String relPath, @Nullable String currentContent) { return diffService.computeLineChanges(relPath, currentContent); }
 
     public void commit(String message) throws Exception { commitService.commit(message, null, null); }
     public void commit(String message, String authorName, String authorEmail) throws Exception { commitService.commit(message, authorName, authorEmail); }
@@ -232,5 +238,8 @@ public class GitRepository {
     public void checkoutConflictFile(String path, boolean ours) throws Exception { conflictService.checkoutConflictFile(path, ours); }
     @NonNull public String resolveConflictFile(@NonNull String path, @NonNull ConflictStrategy strategy) throws Exception { return conflictService.resolveConflictFile(path, strategy); }
     @NonNull public static String resolveConflictMarkers(@NonNull String content, @NonNull ConflictStrategy strategy) { return GitConflictService.resolveConflictMarkers(content, strategy); }
+    @NonNull public static List<ConflictBlock> findConflictBlocks(@Nullable String content) { return GitConflictService.findConflictBlocks(content); }
+    @NonNull public static String resolveSingleConflictBlock(@NonNull String content, int blockIndex, @NonNull ConflictStrategy strategy) { return GitConflictService.resolveSingleConflictBlock(content, blockIndex, strategy); }
+    @NonNull public static ConflictReplacement resolveConflictBlockReplacement(@NonNull String content, @NonNull ConflictBlock block, @NonNull ConflictStrategy strategy) { return GitConflictService.resolveConflictBlockReplacement(content, block, strategy); }
     public void abortConflictState() throws Exception { conflictService.abortConflictState(); }
 }

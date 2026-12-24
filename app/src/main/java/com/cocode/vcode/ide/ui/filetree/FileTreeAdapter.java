@@ -40,6 +40,7 @@ import java.util.Set;
 public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileViewHolder> {
 
     public static final float CUT_OPACITY = 0.5f;
+    public static final float IGNORED_OPACITY = 0.55f;
     public static final float NORMAL_OPACITY = 1.0f;
     public static final Object PAYLOAD_CLIPBOARD = new Object();
     public static final Object PAYLOAD_GIT_STATUS = new Object();
@@ -48,6 +49,7 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
     private final FileTreeListener listener;
     private final int indentWidthPx;
     private Map<String, FileStatus.Type> gitStatusMap;
+    private java.util.Set<String> ignoredPaths;
     private String rootPath;
     private String projectName;
 
@@ -225,6 +227,16 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
             return;
         }
         this.gitStatusMap = statuses;
+        if (!flatNodes.isEmpty()) {
+            notifyItemRangeChanged(0, flatNodes.size(), PAYLOAD_GIT_STATUS);
+        }
+    }
+
+    public void setIgnoredPaths(java.util.Set<String> ignoredPaths) {
+        if (java.util.Objects.equals(this.ignoredPaths, ignoredPaths)) {
+            return;
+        }
+        this.ignoredPaths = ignoredPaths;
         if (!flatNodes.isEmpty()) {
             notifyItemRangeChanged(0, flatNodes.size(), PAYLOAD_GIT_STATUS);
         }
@@ -632,8 +644,14 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
          * Resolves the Git status for the node and displays a colored status dot if applicable.
          */
         private void updateGitStatus(FileNode node) {
+            String relativePath = adapter.rootPath != null ? getRelativePath(node.getFile().getAbsolutePath()) : "";
+            boolean isIgnored = adapter.ignoredPaths != null && adapter.ignoredPaths.contains(relativePath);
+            boolean isCut = adapter.isCutAction && adapter.clipboardFile != null
+                    && adapter.clipboardFile.getAbsolutePath().equals(node.getFile().getAbsolutePath());
+            if (!isCut) {
+                itemView.setAlpha(isIgnored ? IGNORED_OPACITY : NORMAL_OPACITY);
+            }
             if (adapter.gitStatusMap != null && adapter.rootPath != null) {
-                String relativePath = getRelativePath(node.getFile().getAbsolutePath());
                 FileStatus.Type status = adapter.gitStatusMap.get(relativePath);
                 if (status != null) {
                     binding.gitStatusBadge.setVisibility(View.VISIBLE);

@@ -38,10 +38,21 @@ import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
+import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
+import com.cocode.vcode.ide.git.model.FileStatus;
+import com.cocode.vcode.ide.git.model.GitFileItem;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
+import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
+import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.views.CustomPopupMenu;
 
 import java.io.File;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -227,6 +238,10 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             }
         });
 
+        viewModel.getIgnoredPaths().observe(getViewLifecycleOwner(), ignored -> {
+            adapter.setIgnoredPaths(ignored != null ? ignored : Collections.emptySet());
+        });
+
         // Monitor settings changes to toggle Git status visibility instantly
         viewModel.getSettingsLiveData().observe(getViewLifecycleOwner(), settings -> {
             if (settings != null) {
@@ -364,6 +379,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             popup.addDivider();
 
             addFindInFilesPopupItem(popup, file, node);
+            addGitContextPopupItems(popup, file);
 
             if (!file.isDirectory()) {
                 popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages), () -> {
@@ -417,6 +433,129 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
         activeContextPopup = popup;
         popup.showAtAnchorRect(anchor, clickXOnScreen, clickYOnScreen, clickXOnScreen, clickYOnScreen);
+    }
+
+    private void addGitContextPopupItems(CustomPopupMenu popup, File file) {
+        File projectRoot = viewModel.getProjectRoot();
+        if (projectRoot == null || !new File(projectRoot, ".git").exists()) {
+            return;
+        }
+        String relPath = FileUtils.getRelativePath(projectRoot, file);
+        if (relPath == null || relPath.isEmpty()) {
+            return;
+        }
+        Map<String, FileStatus.Type> statuses = viewModel.getGitStatuses().getValue();
+        FileStatus.Type status = statuses != null ? statuses.get(relPath) : null;
+        Set<String> ignored = viewModel.getIgnoredPaths().getValue();
+        boolean isIgnored = ignored != null && ignored.contains(relPath);
+
+        popup.addDivider();
+
+        if (!file.isDirectory() && status != null && status != FileStatus.Type.UNTRACKED) {
+            boolean isStaged = status == FileStatus.Type.STAGED_ADDED
+                    || status == FileStatus.Type.STAGED_MODIFIED
+                    || status == FileStatus.Type.STAGED_DELETED;
+            String code = status == FileStatus.Type.CONFLICTED ? "U" : "M";
+            popup.addItem(
+                    com.cocode.vcode.ide.editor.ui.R.drawable.ic_git,
+                    getString(R.string.vcode_git_action_view_diff),
+                    () -> {
+                        GitFileItem item = new GitFileItem(relPath, file.getName(), code, isStaged);
+                        startActivity(DiffViewerActivity.newIntent(requireContext(), projectRoot.getAbsolutePath(), item));
+                    }
+            );
+        }
+
+        if (!file.isDirectory() && status != null) {
+            boolean isStaged = status == FileStatus.Type.STAGED_ADDED
+                    || status == FileStatus.Type.STAGED_MODIFIED
+                    || status == FileStatus.Type.STAGED_DELETED;
+            if (isStaged) {
+                popup.addItem(R.drawable.ic_minus, getString(R.string.vcode_git_action_unstage),
+                        () -> runGitFileAction(projectRoot, repo -> repo.unstageFile(relPath)));
+            } else {
+                popup.addItem(R.drawable.ic_plus, getString(R.string.vcode_git_action_stage),
+                        () -> runGitFileAction(projectRoot, repo -> repo.stageFile(relPath)));
+                popup.addItem(
+                        R.drawable.ic_trash,
+                        com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
+                        com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
+                        getString(R.string.vcode_git_action_discard_changes),
+                        () -> UnifiedConfirmDialog.showDelete(
+                                getChildFragmentManager(),
+                                requireContext(),
+                                UnifiedConfirmDialog.DeleteType.DISCARD,
+                                file.getName(),
+                                null,
+                                () -> runGitDiscardAction(projectRoot, relPath)
+                        )
+                );
+            }
+        }
+
+        if (!isIgnored) {
+            popup.addItem(
+                    com.cocode.vcode.ide.editor.ui.R.drawable.ic_git,
+                    getString(R.string.vcode_git_action_add_to_gitignore),
+                    () -> runGitFileAction(projectRoot, repo -> {
+                        repo.addToGitIgnore(relPath);
+                        ExecutorProvider.getInstance().runOnMain(() -> {
+                            if (isAdded()) {
+                                Toast.makeText(
+                                        requireContext(),
+                                        getString(R.string.vcode_git_added_to_gitignore, file.getName()),
+                                        Toast.LENGTH_SHORT
+                                ).show();
+                            }
+                        });
+                    })
+            );
+        }
+    }
+
+    private void runGitFileAction(File projectRoot, GitFileOperation op) {
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            GitRepository repo = new GitRepository();
+            try {
+                repo.openRepository(projectRoot);
+                op.run(repo);
+                viewModel.refreshGitStatuses();
+            } catch (Exception e) {
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(), e.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } finally {
+                repo.close();
+            }
+        });
+    }
+
+    private void runGitDiscardAction(File projectRoot, String relPath) {
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            GitRepository repo = new GitRepository();
+            try {
+                repo.openRepository(projectRoot);
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repo);
+                repo.discardFile(relPath);
+                GitWorkspaceSyncHelper.syncAfterGitMutation(
+                        repo, projectRoot, pre, Collections.singletonList(relPath), true);
+                viewModel.refreshGitStatuses();
+            } catch (Exception e) {
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(), e.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } finally {
+                repo.close();
+            }
+        });
+    }
+
+    private interface GitFileOperation {
+        void run(GitRepository repo) throws Exception;
     }
 
     private void addFindInFilesPopupItem(CustomPopupMenu popup, File file, FileNode node) {

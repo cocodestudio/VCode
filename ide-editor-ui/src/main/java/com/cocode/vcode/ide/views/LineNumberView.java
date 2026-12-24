@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat;
 import com.cocode.vcode.ide.editor.ui.R;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.utils.FontManager;
+import com.cocode.vcode.ide.views.editor.GutterDiffMarker;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,8 +35,15 @@ public class LineNumberView extends View {
     // Perf: reuse char buffer to avoid String alloc per line in draw loop
     private final char[] lineNumBuffer = new char[6];
     // Perf: reuse FontMetricsInt and Path to avoid allocation per frame in onDraw
+    private static final GutterDiffMarker[] EMPTY_DIFF_MARKERS = new GutterDiffMarker[0];
     private final Paint.FontMetricsInt fontMetrics = new Paint.FontMetricsInt();
     private final Path foldChevronPath = new Path();
+    private final Path diffDeletePath = new Path();
+    private GutterDiffMarker[] diffMarkers = EMPTY_DIFF_MARKERS;
+    private Paint diffBarPaint;
+    private int colorDiffAdded;
+    private int colorDiffModified;
+    private int colorDiffDeleted;
     private final Map<Integer, FoldingRange> foldingStarts = new HashMap<>();
     private final Set<Integer> collapsedStartLines = new HashSet<>();
     private float density = 1f;
@@ -95,12 +103,18 @@ public class LineNumberView extends View {
         dividerPaint.setColor(ContextCompat.getColor(getContext(), R.color.vcode_divider));
         dividerPaint.setStrokeWidth(DIVIDER_WIDTH_PX);
 
+        diffBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        diffBarPaint.setStyle(Paint.Style.FILL);
+
         // Pre-load colors once — ContextCompat.getColor() is non-trivial
         colorPrimary = ContextCompat.getColor(getContext(), R.color.vcode_text_primary);
         colorSecondary = ContextCompat.getColor(getContext(), R.color.vcode_line_number_text);
         colorAccentPrimary = ContextCompat.getColor(getContext(), R.color.vcode_accent_primary);
         int textSecondary = ContextCompat.getColor(getContext(), R.color.vcode_text_secondary);
         colorChevronExpanded = (textSecondary & 0x00FFFFFF) | 0x8C000000;
+        colorDiffAdded = (ContextCompat.getColor(getContext(), R.color.vcode_accent_success) & 0x00FFFFFF) | 0xDC000000;
+        colorDiffModified = (colorAccentPrimary & 0x00FFFFFF) | 0xDC000000;
+        colorDiffDeleted = (ContextCompat.getColor(getContext(), R.color.vcode_accent_error) & 0x00FFFFFF) | 0xDC000000;
         colorsLoaded = true;
 
         setClickable(true);
@@ -111,6 +125,21 @@ public class LineNumberView extends View {
             this.cursorOffset = cursorOffset;
             invalidate();
         }
+    }
+
+    /**
+     * Replaces active Git gutter diff markers (must be sorted by {@code startLine}).
+     */
+    public void setDiffMarkers(@Nullable List<GutterDiffMarker> markers) {
+        if (markers == null || markers.isEmpty()) {
+            if (diffMarkers.length != 0) {
+                diffMarkers = EMPTY_DIFF_MARKERS;
+                invalidate();
+            }
+            return;
+        }
+        diffMarkers = markers.toArray(new GutterDiffMarker[0]);
+        invalidate();
     }
 
     /**
@@ -247,6 +276,50 @@ public class LineNumberView extends View {
                     foldChevronPath.lineTo(cx + r, cy - r * 0.45f);
                 }
                 canvas.drawPath(foldChevronPath, foldChevronPaint);
+            }
+        }
+
+        if (diffMarkers.length > 0) {
+            drawDiffMarkers(canvas, firstLine, lastLine, lineH, scrollY);
+        }
+    }
+
+    private void drawDiffMarkers(@NonNull Canvas canvas, int firstLine, int lastLine, int lineH, int scrollY) {
+        float barWidth = dpToPx(2.5f);
+        float right = getWidth() - DIVIDER_WIDTH_PX;
+        float left = right - barWidth;
+        float padTop = editor.getEditorPaddingTop();
+
+        int idx = GutterDiffMarker.findFirstVisibleIndex(diffMarkers, firstLine);
+        for (; idx < diffMarkers.length; idx++) {
+            GutterDiffMarker m = diffMarkers[idx];
+            if (m.startLine > lastLine) {
+                break;
+            }
+            if (m.kind == GutterDiffMarker.Kind.DELETED) {
+                if (editor.isLineInsideCollapsedBlock(m.startLine)) {
+                    continue;
+                }
+                int row = editor.getVisualRowStart(m.startLine);
+                float tickY = padTop + ((row + 1) * lineH) - scrollY;
+                float tickHalfH = dpToPx(3.5f);
+                float tickW = dpToPx(5f);
+                diffDeletePath.rewind();
+                diffDeletePath.moveTo(right - tickW, tickY - tickHalfH);
+                diffDeletePath.lineTo(right, tickY);
+                diffDeletePath.lineTo(right - tickW, tickY + tickHalfH);
+                diffDeletePath.close();
+                diffBarPaint.setColor(colorDiffDeleted);
+                canvas.drawPath(diffDeletePath, diffBarPaint);
+            } else {
+                int drawStart = Math.max(m.startLine, firstLine);
+                int drawEnd = Math.min(m.endLine, lastLine);
+                int startRow = editor.getVisualRowStart(drawStart);
+                int endRow = editor.getVisualRowStart(drawEnd);
+                float top = padTop + (startRow * lineH) - scrollY;
+                float bottom = padTop + ((endRow + 1) * lineH) - scrollY;
+                diffBarPaint.setColor(m.kind == GutterDiffMarker.Kind.ADDED ? colorDiffAdded : colorDiffModified);
+                canvas.drawRect(left, top, right, bottom, diffBarPaint);
             }
         }
     }

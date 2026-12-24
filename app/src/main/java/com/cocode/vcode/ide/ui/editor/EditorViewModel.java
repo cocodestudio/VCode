@@ -39,6 +39,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -59,6 +60,9 @@ public class EditorViewModel extends ViewModel {
     private final MutableLiveData<List<File>> refactoredFilesLiveData = new MutableLiveData<>();
     private final MutableLiveData<List<File>> externallyChangedFilesLiveData = new MutableLiveData<>();
     private final MutableLiveData<Map<String, FileStatus.Type>> gitStatusesLiveData = new MutableLiveData<>(new HashMap<>());
+    private final MutableLiveData<Set<String>> ignoredPathsLiveData = new MutableLiveData<>(Collections.emptySet());
+    private final MutableLiveData<EditorGitHelper.GitRepoSummary> gitRepoSummaryLiveData =
+            new MutableLiveData<>(EditorGitHelper.GitRepoSummary.NONE);
     private final MutableLiveData<List<Problem>> problemsLiveData = new MutableLiveData<>(new ArrayList<>());
     private final Map<String, List<Problem>> fileProblemsMap = new HashMap<>();
     private final MutableLiveData<int[]> activeFileDiagnostics = new MutableLiveData<>();
@@ -183,6 +187,8 @@ public class EditorViewModel extends ViewModel {
     public LiveData<int[]> getActiveFileDiagnostics() { return activeFileDiagnostics; }
     public LiveData<AppSettings> getSettingsLiveData() { return settingsLiveData; }
     public LiveData<Map<String, FileStatus.Type>> getGitStatuses() { return gitStatusesLiveData; }
+    public LiveData<Set<String>> getIgnoredPaths() { return ignoredPathsLiveData; }
+    public LiveData<EditorGitHelper.GitRepoSummary> getGitRepoSummary() { return gitRepoSummaryLiveData; }
     public LiveData<Boolean> getIsEditorLoading() { return isEditorLoadingLiveData; }
 
     public void setEditorLoading(boolean loading) {
@@ -448,7 +454,9 @@ public class EditorViewModel extends ViewModel {
 
     public void startFileWatcher() { fileActions.startFileWatcher(); }
     public void stopFileWatcher() { fileActions.stopFileWatcher(); }
-    public void refreshGitStatuses() { EditorGitHelper.refreshGitStatuses(projectRoot, gitStatusesLiveData); }
+    public void refreshGitStatuses() {
+        EditorGitHelper.refreshGitStatuses(projectRoot, gitStatusesLiveData, ignoredPathsLiveData, gitRepoSummaryLiveData);
+    }
 
     public void onWorkspaceSynced(@Nullable Set<String> forceReloadCanonicalPaths, boolean alreadyDeltaIndexed) {
         refreshFileTree();
