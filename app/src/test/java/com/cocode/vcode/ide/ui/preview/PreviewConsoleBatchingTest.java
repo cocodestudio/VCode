@@ -12,7 +12,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Verifies ring-buffer bounds, pending queue caps, and per-message truncation for
- * {@link PreviewActivity.ConsoleLogBuffer} and {@link LiveConsoleManager}.
+ * {@link ConsoleLogBuffer} and {@link LiveConsoleManager}.
  */
 public class PreviewConsoleBatchingTest {
 
@@ -28,16 +28,16 @@ public class PreviewConsoleBatchingTest {
 
     @Test
     public void thousandMessagesAreCappedAtMaxConsoleLinesWithAccurateOmittedCount() {
-        PreviewActivity.ConsoleLogBuffer buffer = new PreviewActivity.ConsoleLogBuffer();
+        ConsoleLogBuffer buffer = new ConsoleLogBuffer();
         for (int i = 0; i < 1000; i++) {
-            buffer.enqueue(" LOG ", "msg-" + i, 0, 0, 1000L + i);
+            buffer.enqueue(ConsoleLogEntry.Level.LOG, "msg-" + i, 1000L + i, "", false, false);
         }
 
-        assertTrue(buffer.drainPending());
-        assertEquals(PreviewActivity.MAX_CONSOLE_LINES, buffer.getDisplayed().size());
-        assertEquals(1000, buffer.getTotalReceived());
-        assertEquals(1000 - PreviewActivity.MAX_CONSOLE_LINES, buffer.getEvictedCount());
-        assertEquals("msg-599", buffer.getDisplayed().peekLast().message);
+        ConsoleSnapshot snapshot = buffer.drainIntoDisplayed();
+        assertEquals(ConsoleLogBuffer.MAX_CONSOLE_LINES, snapshot.getEntries().size());
+        assertEquals(1000, snapshot.getTotalReceived());
+        assertEquals(1000 - ConsoleLogBuffer.MAX_CONSOLE_LINES, snapshot.getOmittedCount());
+        assertEquals("msg-599", snapshot.getEntries().get(snapshot.getEntries().size() - 1).getMessage());
     }
 
     @Test
@@ -47,12 +47,12 @@ public class PreviewConsoleBatchingTest {
             huge.append('A');
         }
 
-        PreviewActivity.ConsoleLogBuffer buffer = new PreviewActivity.ConsoleLogBuffer();
-        buffer.enqueue(" LOG ", huge.toString(), 0, 0, 1234L);
-        assertTrue(buffer.drainPending());
+        ConsoleLogBuffer buffer = new ConsoleLogBuffer();
+        buffer.enqueue(ConsoleLogEntry.Level.LOG, huge.toString(), 1234L, "", false, false);
+        ConsoleSnapshot snapshot = buffer.drainIntoDisplayed();
 
-        String stored = buffer.getDisplayed().peekFirst().message;
-        assertEquals(PreviewActivity.MAX_MESSAGE_LENGTH, stored.length());
+        String stored = snapshot.getEntries().get(0).getMessage();
+        assertEquals(ConsoleLogBuffer.MAX_MESSAGE_LENGTH, stored.length());
         assertTrue(stored.endsWith("… (truncated)"));
     }
 
