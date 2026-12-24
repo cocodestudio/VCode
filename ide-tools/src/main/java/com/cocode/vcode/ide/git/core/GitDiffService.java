@@ -17,6 +17,8 @@ import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +31,8 @@ final class GitDiffService {
 
     static final int MAX_DIFF_BYTES = 1_048_576;
     static final String DIFF_TRUNCATED_MARKER = "\n@@ Diff truncated (exceeds 1 MB) @@\n";
+    static final String BINARY_DIFF_MARKER = "Binary files differ\n";
+    private static final int BINARY_SNIFF_BYTES = 8192;
 
     static class DiffTruncatedException extends IOException {
         DiffTruncatedException() {
@@ -138,7 +142,11 @@ final class GitDiffService {
                 List<DiffEntry> entries = formatter.scan(oldTree, newTree);
                 formatDiffEntriesSafely(formatter, entries, path, out);
             }
-            return out.toDiffString();
+            String result = out.toDiffString();
+            if (isBinaryDiffOutput(result) || isWorkingTreeFileBinary(git.getRepository().getWorkTree(), path)) {
+                return BINARY_DIFF_MARKER;
+            }
+            return result;
         } finally {
             handle.releaseRead();
         }
@@ -170,7 +178,8 @@ final class GitDiffService {
                 }
                 formatDiffEntriesSafely(df, diffs, path, out);
             }
-            return out.toDiffString();
+            String result = out.toDiffString();
+            return isBinaryDiffOutput(result) ? BINARY_DIFF_MARKER : result;
         } finally {
             handle.releaseRead();
         }
@@ -202,10 +211,42 @@ final class GitDiffService {
                 List<DiffEntry> diffs = df.scan(oldTree, newTree);
                 formatDiffEntriesSafely(df, diffs, path, out);
             }
-            return out.toDiffString();
+            String result = out.toDiffString();
+            return isBinaryDiffOutput(result) ? BINARY_DIFF_MARKER : result;
         } finally {
             handle.releaseRead();
         }
+    }
+
+    static boolean isBinaryDiffOutput(@NonNull String diffText) {
+        if (diffText.isEmpty()) {
+            return false;
+        }
+        return diffText.startsWith(BINARY_DIFF_MARKER.trim())
+                || diffText.contains("GIT binary patch")
+                || (diffText.contains("Binary files ") && diffText.contains(" differ"))
+                || diffText.indexOf('\0') >= 0;
+    }
+
+    private static boolean isWorkingTreeFileBinary(File workTree, String relPath) {
+        if (workTree == null || relPath == null || relPath.isEmpty()) {
+            return false;
+        }
+        File file = new File(workTree, relPath);
+        if (!file.exists() || !file.isFile()) {
+            return false;
+        }
+        byte[] buf = new byte[BINARY_SNIFF_BYTES];
+        try (FileInputStream fis = new FileInputStream(file)) {
+            int read = fis.read(buf);
+            for (int i = 0; i < read; i++) {
+                if (buf[i] == 0) {
+                    return true;
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return false;
     }
 
     private static void formatDiffEntriesSafely(@NonNull DiffFormatter formatter,

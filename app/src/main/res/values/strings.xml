@@ -279,6 +279,19 @@
 <!--    Activity: Diff Viewer-->
     <string name="vcode_go_to_file">Go to file</string>
     <string name="vcode_diff_line_truncated">… (%1$d chars)</string>
+    <string name="vcode_diff_binary_title">Binary file</string>
+    <string name="vcode_diff_binary_desc">Text diff is unavailable for binary files.</string>
+    <string name="vcode_diff_truncated_banner">Diff truncated at 1 MB to keep memory usage low.</string>
+    <string name="vcode_diff_no_changes_title">No differences</string>
+    <string name="vcode_diff_no_changes_desc">This file has no text changes to display.</string>
+    <string name="vcode_diff_prev_hunk">Previous hunk</string>
+    <string name="vcode_diff_next_hunk">Next hunk</string>
+    <string name="vcode_diff_open_in_editor">Open in editor</string>
+    <string name="vcode_commit_details_title">Commit Details</string>
+    <string name="vcode_commit_details_changed_files_count">Changed files (%1$d)</string>
+    <string name="vcode_commit_details_parents_label">Parents</string>
+    <string name="vcode_commit_details_parent_sha_copied">Parent SHA copied.</string>
+    <string name="vcode_commit_details_no_files">No changed files</string>
 
     <!--    Bottom Sheet: Git Action Confirmed-->
     <string name="vcode_confirm_btn">Confirm</string>
@@ -643,6 +656,10 @@
     <string name="vcode_ssh_key_desc">Add this key to your Git provider (GitHub, GitLab, etc.) to authenticate via SSH.</string>
     <string name="vcode_generating">Generating...</string>
     <string name="vcode_ssh_key_load_failed">Failed to load or generate SSH key: %1$s</string>
+    <string name="vcode_ssh_key_regenerate">Regenerate</string>
+    <string name="vcode_ssh_key_regenerate_title">Regenerate SSH Key?</string>
+    <string name="vcode_ssh_key_regenerate_desc">Your current SSH key will stop working until you upload the new public key to GitHub or GitLab.</string>
+    <string name="vcode_ssh_key_fingerprint_label">Fingerprint</string>
     <string name="vcode_select_option">Select Option</string>
     <string name="vcode_key">Key</string>
     <string name="vcode_value">Value</string>

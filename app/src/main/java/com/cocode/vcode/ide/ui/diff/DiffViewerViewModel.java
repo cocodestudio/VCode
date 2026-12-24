@@ -16,6 +16,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * DiffViewerViewModel loads Git diffs asynchronously and precomputes unified diff lines
@@ -29,6 +31,8 @@ public class DiffViewerViewModel extends AndroidViewModel {
      * and out-of-memory failures on minified assets (e.g. bundled JS/CSS).
      */
     public static final int MAX_WORD_DIFF_LINE_LENGTH = 500;
+    private static final Pattern HUNK_HEADER_PATTERN =
+            Pattern.compile("^@@ -(\\d+)(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@");
 
     public enum DiffLineType {
         FILE_HEADER,
@@ -81,13 +85,25 @@ public class DiffViewerViewModel extends AndroidViewModel {
         public final String rawLine;
         @NonNull
         public final List<DiffRange> wordHighlights;
+        public final int oldLineNumber;
+        public final int newLineNumber;
 
         public DiffLineItem(@NonNull DiffLineType type,
                             @NonNull String rawLine,
                             @NonNull List<DiffRange> wordHighlights) {
+            this(type, rawLine, wordHighlights, -1, -1);
+        }
+
+        public DiffLineItem(@NonNull DiffLineType type,
+                            @NonNull String rawLine,
+                            @NonNull List<DiffRange> wordHighlights,
+                            int oldLineNumber,
+                            int newLineNumber) {
             this.type = type;
             this.rawLine = rawLine;
             this.wordHighlights = wordHighlights;
+            this.oldLineNumber = oldLineNumber;
+            this.newLineNumber = newLineNumber;
         }
     }
 
@@ -99,21 +115,41 @@ public class DiffViewerViewModel extends AndroidViewModel {
         public final List<DiffLineItem> lines;
         public final int additions;
         public final int deletions;
+        public final boolean isBinary;
+        public final boolean isTruncated;
+        @NonNull
+        public final List<Integer> hunkIndices;
 
         public DiffRenderData(@NonNull List<DiffLineItem> lines, int additions, int deletions) {
+            this(lines, additions, deletions, false, false, Collections.emptyList());
+        }
+
+        public DiffRenderData(@NonNull List<DiffLineItem> lines,
+                              int additions,
+                              int deletions,
+                              boolean isBinary,
+                              boolean isTruncated,
+                              @NonNull List<Integer> hunkIndices) {
             this.lines = lines;
             this.additions = additions;
             this.deletions = deletions;
+            this.isBinary = isBinary;
+            this.isTruncated = isTruncated;
+            this.hunkIndices = hunkIndices;
         }
 
         public boolean isEmpty() {
-            return lines.isEmpty();
+            return lines.isEmpty() && !isBinary;
         }
     }
 
     private final GitRepository repository;
     private final MutableLiveData<String> diffContent = new MutableLiveData<>();
     private final MutableLiveData<DiffRenderData> diffRenderData = new MutableLiveData<>();
+    private final MutableLiveData<Boolean> isBinaryFile = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> isTruncated = new MutableLiveData<>(false);
+    private final MutableLiveData<Integer> addedLineCount = new MutableLiveData<>(0);
+    private final MutableLiveData<Integer> deletedLineCount = new MutableLiveData<>(0);
     private final MutableLiveData<Boolean> isLoading = new MutableLiveData<>(false);
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>(null);
 
@@ -128,6 +164,22 @@ public class DiffViewerViewModel extends AndroidViewModel {
 
     public LiveData<DiffRenderData> getDiffRenderData() {
         return diffRenderData;
+    }
+
+    public LiveData<Boolean> getIsBinaryFile() {
+        return isBinaryFile;
+    }
+
+    public LiveData<Boolean> getIsTruncated() {
+        return isTruncated;
+    }
+
+    public LiveData<Integer> getAddedLineCount() {
+        return addedLineCount;
+    }
+
+    public LiveData<Integer> getDeletedLineCount() {
+        return deletedLineCount;
     }
 
     public LiveData<Boolean> getIsLoading() {
@@ -178,6 +230,10 @@ public class DiffViewerViewModel extends AndroidViewModel {
                 }
                 DiffRenderData renderData = parseUnifiedDiff(diff);
                 diffRenderData.postValue(renderData);
+                isBinaryFile.postValue(renderData.isBinary);
+                isTruncated.postValue(renderData.isTruncated);
+                addedLineCount.postValue(renderData.additions);
+                deletedLineCount.postValue(renderData.deletions);
                 diffContent.postValue(diff);
                 isLoading.postValue(false);
             } catch (Exception e) {
@@ -197,10 +253,18 @@ public class DiffViewerViewModel extends AndroidViewModel {
             return new DiffRenderData(Collections.emptyList(), 0, 0);
         }
 
+        if (isBinaryDiff(rawDiff)) {
+            return new DiffRenderData(Collections.emptyList(), 0, 0, true, false, Collections.emptyList());
+        }
+
+        boolean truncated = rawDiff.contains(GitRepository.DIFF_TRUNCATED_MARKER.trim());
         List<String> lines = splitLinesPreservingContent(rawDiff);
         List<DiffLineItem> result = new ArrayList<>(lines.size());
+        List<Integer> hunkIndices = new ArrayList<>();
         int additions = 0;
         int deletions = 0;
+        int oldLine = -1;
+        int newLine = -1;
 
         int i = 0;
         int count = lines.size();
@@ -251,33 +315,60 @@ public class DiffViewerViewModel extends AndroidViewModel {
                 }
 
                 for (int r = 0; r < removedBlock.size(); r++) {
-                    result.add(new DiffLineItem(DiffLineType.REMOVED, removedBlock.get(r), removedHighlights.get(r)));
+                    int ln = oldLine > 0 ? oldLine++ : -1;
+                    result.add(new DiffLineItem(DiffLineType.REMOVED, removedBlock.get(r), removedHighlights.get(r), ln, -1));
                 }
                 for (int m = 0; m < midRemovedMeta.size(); m++) {
                     result.add(new DiffLineItem(DiffLineType.META, midRemovedMeta.get(m), Collections.emptyList()));
                 }
                 for (int a = 0; a < addedBlock.size(); a++) {
-                    result.add(new DiffLineItem(DiffLineType.ADDED, addedBlock.get(a), addedHighlights.get(a)));
+                    int ln = newLine > 0 ? newLine++ : -1;
+                    result.add(new DiffLineItem(DiffLineType.ADDED, addedBlock.get(a), addedHighlights.get(a), -1, ln));
                 }
                 continue;
             }
 
             if (isAddedContentLine(line)) {
                 additions++;
-                result.add(new DiffLineItem(DiffLineType.ADDED, line, Collections.emptyList()));
+                int ln = newLine > 0 ? newLine++ : -1;
+                result.add(new DiffLineItem(DiffLineType.ADDED, line, Collections.emptyList(), -1, ln));
             } else if (line.startsWith("+++") || line.startsWith("---")) {
                 result.add(new DiffLineItem(DiffLineType.FILE_HEADER, line, Collections.emptyList()));
             } else if (line.startsWith("@@")) {
-                result.add(new DiffLineItem(DiffLineType.HUNK_HEADER, line, Collections.emptyList()));
+                if (!line.contains("Diff truncated")) {
+                    hunkIndices.add(result.size());
+                    Matcher m = HUNK_HEADER_PATTERN.matcher(line);
+                    if (m.find()) {
+                        oldLine = Integer.parseInt(m.group(1));
+                        newLine = Integer.parseInt(m.group(2));
+                    }
+                }
+                result.add(new DiffLineItem(DiffLineType.HUNK_HEADER, line, Collections.emptyList(), oldLine, newLine));
             } else if (line.startsWith("diff ") || line.startsWith("index ") || line.startsWith("\\")) {
                 result.add(new DiffLineItem(DiffLineType.META, line, Collections.emptyList()));
             } else {
-                result.add(new DiffLineItem(DiffLineType.CONTEXT, line, Collections.emptyList()));
+                int ol = oldLine > 0 ? oldLine++ : -1;
+                int nl = newLine > 0 ? newLine++ : -1;
+                result.add(new DiffLineItem(DiffLineType.CONTEXT, line, Collections.emptyList(), ol, nl));
             }
             i++;
         }
 
-        return new DiffRenderData(Collections.unmodifiableList(result), additions, deletions);
+        return new DiffRenderData(
+                Collections.unmodifiableList(result),
+                additions,
+                deletions,
+                false,
+                truncated,
+                Collections.unmodifiableList(hunkIndices)
+        );
+    }
+
+    private static boolean isBinaryDiff(@NonNull String rawDiff) {
+        return rawDiff.startsWith("Binary files differ")
+                || rawDiff.contains("GIT binary patch")
+                || (rawDiff.contains("Binary files ") && rawDiff.contains(" differ"))
+                || rawDiff.indexOf('\0') >= 0;
     }
 
     /**

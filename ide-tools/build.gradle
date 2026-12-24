@@ -20,7 +20,9 @@ dependencies {
     api project(':ide-index')
 
     implementation libs.org.eclipse.jgit
-    implementation libs.org.eclipse.jgit.ssh.jsch
+    implementation(libs.org.eclipse.jgit.ssh.jsch) {
+        exclude group: 'com.jcraft', module: 'jsch'
+    }
     implementation libs.jsch
     implementation libs.slf4j.api
     implementation libs.org.json

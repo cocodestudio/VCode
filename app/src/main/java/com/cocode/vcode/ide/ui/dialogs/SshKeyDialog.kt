@@ -11,7 +11,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,15 +33,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.DialogFragment
 import com.cocode.vcode.ide.R
@@ -51,9 +57,11 @@ import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
 /**
- * 20dp `bgElevated` dialog for viewing, generating, and copying the device SSH public key.
+ * 20dp `bgElevated` dialog for viewing, generating, copying, and regenerating the device SSH key.
  */
 class SshKeyDialog : DialogFragment() {
+
+    private var reloadTrigger by mutableIntStateOf(0)
 
     override fun onStart() {
         super.onStart()
@@ -75,7 +83,9 @@ class SshKeyDialog : DialogFragment() {
             setContent {
                 VCodeTheme {
                     SshKeyDialogContent(
+                        reloadTrigger = reloadTrigger,
                         onDismiss = { dismiss() },
+                        onRegenerateRequested = { confirmRegenerateKey() },
                         onCopyKey = { key ->
                             val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             if (clipboard != null) {
@@ -94,6 +104,29 @@ class SshKeyDialog : DialogFragment() {
         }
     }
 
+    private fun confirmRegenerateKey() {
+        val config = ConfirmDialogConfig(
+            requestKey = "ssh_regenerate_confirm",
+            title = getString(R.string.vcode_ssh_key_regenerate_title),
+            message = getString(R.string.vcode_ssh_key_regenerate_desc),
+            positiveLabel = getString(R.string.vcode_ssh_key_regenerate),
+            negativeLabel = getString(EditorUiR.string.vcode_action_cancel),
+            isDestructive = true,
+            iconRes = R.drawable.ic_lock
+        )
+        UnifiedConfirmDialog.newInstance(config)
+            .setOnConfirmListener {
+                val filesDir = requireContext().applicationContext.filesDir
+                ExecutorProvider.getInstance().runOnIo {
+                    runCatching { SshKeyManager.regenerateKeyPair(filesDir) }
+                    ExecutorProvider.getInstance().runOnMain {
+                        if (isAdded) reloadTrigger++
+                    }
+                }
+            }
+            .show(childFragmentManager, "UnifiedConfirmDialog")
+    }
+
     companion object {
         @JvmStatic
         fun newInstance(): SshKeyDialog = SshKeyDialog()
@@ -102,7 +135,9 @@ class SshKeyDialog : DialogFragment() {
 
 @Composable
 private fun SshKeyDialogContent(
+    reloadTrigger: Int,
     onDismiss: () -> Unit,
+    onRegenerateRequested: () -> Unit,
     onCopyKey: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -111,18 +146,27 @@ private fun SshKeyDialogContent(
 
     var isLoading by remember { mutableStateOf(true) }
     var publicKey by remember { mutableStateOf<String?>(null) }
+    var algorithm by remember { mutableStateOf("") }
+    var fingerprint by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reloadTrigger) {
+        isLoading = true
+        errorMessage = null
         val appContext = context.applicationContext
+        val filesDir = appContext.filesDir
         ExecutorProvider.getInstance().runOnIo {
             try {
-                if (!SshKeyManager.hasKeys(appContext)) {
-                    SshKeyManager.generateKeys(appContext)
+                if (!SshKeyManager.hasKeys(filesDir)) {
+                    SshKeyManager.generateKeys(filesDir)
                 }
-                val loaded = SshKeyManager.readPublicKey(appContext)
+                val loaded = SshKeyManager.readPublicKey(filesDir)
+                val algo = SshKeyManager.getKeyAlgorithm(filesDir)
+                val fp = SshKeyManager.getKeyFingerprintSha256(filesDir)
                 ExecutorProvider.getInstance().runOnMain {
                     publicKey = loaded
+                    algorithm = algo
+                    fingerprint = fp
                     isLoading = false
                 }
             } catch (e: Exception) {
@@ -149,13 +193,34 @@ private fun SshKeyDialogContent(
                 .fillMaxWidth()
                 .padding(20.dp)
         ) {
-            Text(
-                text = stringResource(R.string.vcode_ssh_public_key),
-                style = typography.dialogTitle,
-                color = colors.textPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.vcode_ssh_public_key),
+                    style = typography.dialogTitle,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (algorithm.isNotEmpty() && !isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.primaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = algorithm,
+                            style = typography.codeBadge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = stringResource(R.string.vcode_ssh_key_desc),
@@ -163,7 +228,26 @@ private fun SshKeyDialogContent(
                 color = colors.textSecondary
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            if (fingerprint.isNotEmpty() && !isLoading && errorMessage == null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.vcode_ssh_key_fingerprint_label),
+                    style = typography.fieldLabel,
+                    color = colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                SelectionContainer {
+                    Text(
+                        text = fingerprint,
+                        style = typography.codeSmall,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -222,15 +306,22 @@ private fun SshKeyDialogContent(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!isLoading) {
+                    VCodeTextButton(
+                        text = stringResource(R.string.vcode_ssh_key_regenerate),
+                        onClick = onRegenerateRequested,
+                        contentColor = colors.accentError
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
                 VCodeTextButton(
                     text = stringResource(EditorUiR.string.vcode_action_cancel),
                     onClick = onDismiss,
                     contentColor = colors.textSecondary
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 VCodePrimaryButton(
                     text = stringResource(EditorUiR.string.vcode_action_copy),
                     onClick = { publicKey?.let(onCopyKey) },

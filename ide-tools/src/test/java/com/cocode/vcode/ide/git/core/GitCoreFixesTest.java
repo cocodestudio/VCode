@@ -13,6 +13,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -261,6 +262,26 @@ public class GitCoreFixesTest {
         GitOperationResult result = gitRepository.init();
         assertTrue(result.isSuccess());
         assertEquals("main", gitRepository.getCurrentBranchName());
+    }
+
+    @Test
+    public void getFileDiff_detectsBinaryFileWithNulBytes() throws Exception {
+        File repoDir = tempFolder.newFolder("binary-diff-repo");
+        gitRepository.openRepository(repoDir);
+
+        File bin = new File(repoDir, "image.bin");
+        byte[] payload = new byte[] { 0x00, 0x01, 0x02, 0x03, 0x00, 0x7F };
+        try (FileOutputStream fos = new FileOutputStream(bin)) {
+            fos.write(payload);
+        }
+        gitRepository.stageFile("image.bin");
+        gitRepository.commit("add binary", "Dev", "dev@example.com");
+
+        try (FileOutputStream fos = new FileOutputStream(bin)) {
+            fos.write(new byte[] { 0x00, 0x04, 0x05, 0x00 });
+        }
+        String diff = gitRepository.getFileDiff("image.bin", false);
+        assertEquals(GitDiffService.BINARY_DIFF_MARKER, diff);
     }
 
     private static void writeText(File file, String text) throws Exception {

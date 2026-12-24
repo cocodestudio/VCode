@@ -16,6 +16,18 @@
     public static *** get();
 }
 
+# JSch (com.github.mwiede:jsch) loads crypto algorithms and auth handlers reflectively by name
+-keep class com.jcraft.jsch.jce.** { *; }
+-keep class com.jcraft.jsch.jbcrypt.** { *; }
+-keep class com.jcraft.jsch.UserAuth* { *; }
+-keep class com.jcraft.jsch.DHG* { *; }
+-keep class com.jcraft.jsch.KeyExchange { *; }
+-keep class com.jcraft.jsch.Signature* { *; }
+-keep class com.jcraft.jsch.KeyPair* { *; }
+-keep class com.jcraft.jsch.HostKey* { *; }
+-dontwarn org.ietf.jgss.**
+-dontwarn com.jcraft.jsch.**
+
 # Terminal Viewer & Session ART Monitor Verification Protections (Android 15/16 API 35/36)
 -keepclassmembers class com.cocode.vcode.ide.ui.editor.viewer.TerminalViewer {
     public void bindFile(com.cocode.vcode.ide.data.model.EditorFile, com.cocode.vcode.ide.ui.editor.EditorViewModel);

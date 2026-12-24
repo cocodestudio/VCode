@@ -84,6 +84,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     public static final String EXTRA_PROJECT_ID = "extra_project_id";
     public static final String EXTRA_PROJECT_NAME = "extra_project_name";
     public static final String EXTRA_OPEN_FILE_PATH = "extra_open_file_path";
+    public static final String EXTRA_LINE_NUMBER = "extra_line_number";
     public static final String EXTRA_SOURCE_URI = "extra_source_uri";
     public static final String EXTRA_FROM_INTENT = "extra_from_intent";
     public static final String EXTRA_EXTERNAL_SINGLE_FILE = "extra_external_single_file";
@@ -276,12 +277,21 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         if (intent == null || !intent.hasExtra(EXTRA_OPEN_FILE_PATH)) return;
         String path = intent.getStringExtra(EXTRA_OPEN_FILE_PATH);
         String sourceUri = intent.getStringExtra(EXTRA_SOURCE_URI);
+        int targetLine = intent.getIntExtra(EXTRA_LINE_NUMBER, -1);
         if (path != null) {
             File file = new File(path);
             if (file.exists() && file.isFile()) {
                 if (sourceUri != null) viewModel.openFile(file, sourceUri);
                 else viewModel.openFile(file);
                 viewModel.validateOpenFilesWithDisk();
+                if (targetLine > 0) {
+                    binding.getRoot().post(() -> {
+                        CodeEditText editor = viewerCoordinator.getActiveCodeEditor();
+                        if (editor != null) {
+                            editor.goToLine(targetLine);
+                        }
+                    });
+                }
             }
         }
     }
