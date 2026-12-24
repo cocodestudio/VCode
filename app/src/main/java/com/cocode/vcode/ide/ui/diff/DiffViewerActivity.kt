@@ -93,6 +93,7 @@ class DiffViewerActivity : BaseActivity() {
         val commitSha = intent.getStringExtra(EXTRA_COMMIT_SHA)
         val oldRef = intent.getStringExtra(EXTRA_OLD_REF)
         val newRef = intent.getStringExtra(EXTRA_NEW_REF)
+        val stashIndex = intent.getIntExtra(EXTRA_STASH_INDEX, -1)
 
         viewModel = ViewModelProvider(this)[DiffViewerViewModel::class.java]
         viewModel.errorMessage.observe(this) { err ->
@@ -102,16 +103,25 @@ class DiffViewerActivity : BaseActivity() {
         }
 
         if (savedInstanceState == null) {
-            viewModel.loadDiff(projectPath, filePath, isStaged, commitSha, oldRef, newRef)
+            if (stashIndex >= 0) {
+                viewModel.loadStashDiff(projectPath, stashIndex)
+            } else {
+                viewModel.loadDiff(projectPath, filePath, isStaged, commitSha, oldRef, newRef)
+            }
         }
 
-        val targetFile = if (!projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
+        val targetFile = if (stashIndex < 0 && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
             File(projectPath, filePath)
         } else null
         val canOpenInEditor = targetFile != null && targetFile.exists()
 
-        val displayName = if (!fileName.isNullOrBlank()) fileName else filePath.orEmpty()
+        val displayName = when {
+            stashIndex >= 0 -> "stash@{$stashIndex}"
+            !fileName.isNullOrBlank() -> fileName
+            else -> filePath.orEmpty()
+        }
         val subtitle = when {
+            stashIndex >= 0 -> getString(R.string.vcode_git_stash_preview_diff)
             !oldRef.isNullOrBlank() && !newRef.isNullOrBlank() -> {
                 val shortOld = oldRef.removePrefix("refs/heads/")
                 val shortNew = newRef.removePrefix("refs/remotes/")
@@ -157,6 +167,15 @@ class DiffViewerActivity : BaseActivity() {
         const val EXTRA_COMMIT_SHA = "extra_commit_sha"
         const val EXTRA_OLD_REF = "extra_old_ref"
         const val EXTRA_NEW_REF = "extra_new_ref"
+        const val EXTRA_STASH_INDEX = "extra_stash_index"
+
+        @JvmStatic
+        fun newStashIntent(context: Context, projectPath: String?, stashIndex: Int): Intent {
+            return Intent(context, DiffViewerActivity::class.java).apply {
+                putExtra(EXTRA_PROJECT_PATH, projectPath)
+                putExtra(EXTRA_STASH_INDEX, stashIndex)
+            }
+        }
 
         @JvmStatic
         fun newIntent(context: Context, projectPath: String?, item: GitFileItem): Intent {

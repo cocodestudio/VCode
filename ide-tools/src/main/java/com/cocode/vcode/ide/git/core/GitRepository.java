@@ -10,6 +10,9 @@ import com.cocode.vcode.ide.git.model.ConflictBlock;
 import com.cocode.vcode.ide.git.model.ConflictReplacement;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.git.model.GitLineChange;
+import com.cocode.vcode.ide.git.model.RemoteItem;
+import com.cocode.vcode.ide.git.model.RepoStateInfo;
+import com.cocode.vcode.ide.git.model.TagItem;
 
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.Status;
@@ -43,8 +46,12 @@ public class GitRepository {
     private final GitBranchMergeService branchService = new GitBranchMergeService(handle, commitService);
     private final GitDiffService diffService = new GitDiffService(handle);
     private final GitConflictService conflictService = new GitConflictService(handle, statusService);
+    private final GitTagService tagService = new GitTagService(handle);
+    private final GitRemoteService remoteService = new GitRemoteService(handle, commitService);
+    private final GitRebaseCherryPickService rebaseService = new GitRebaseCherryPickService(handle, commitService);
 
     public enum ConflictStrategy { OURS, THEIRS, BOTH }
+    public enum MergeMode { DEFAULT, NO_FF, SQUASH }
 
     public interface CloneProgressCallback {
         void onProgress(String task, int done, int total);
@@ -191,6 +198,7 @@ public class GitRepository {
     public List<GitFileItem> getFilesInCommit(String commitSha) throws Exception { return commitService.getFilesInCommit(commitSha); }
     public String getCommitFileDiff(String commitSha, String path) throws Exception { return diffService.getCommitFileDiff(commitSha, path); }
     public String getDiffBetweenRefsForFile(String oldRef, String newRef, String path) throws Exception { return diffService.getDiffBetweenRefsForFile(oldRef, newRef, path); }
+    public String getStashDiff(int stashIndex) throws Exception { return diffService.getStashDiff(stashIndex); }
     @NonNull public List<GitLineChange> computeLineChanges(@Nullable String relPath, @Nullable String currentContent) { return diffService.computeLineChanges(relPath, currentContent); }
 
     public void commit(String message) throws Exception { commitService.commit(message, null, null); }
@@ -216,7 +224,35 @@ public class GitRepository {
     public void revertCommit(String commitSha, String authorName, String authorEmail) throws Exception { branchService.revertCommit(commitSha, authorName, authorEmail); }
     public void mergeBranch(String branchName) throws Exception { branchService.mergeBranch(branchName, null, null); }
     public void mergeBranch(String branchName, String authorName, String authorEmail) throws Exception { branchService.mergeBranch(branchName, authorName, authorEmail); }
+    public void mergeBranch(String branchName, @NonNull MergeMode mode, String authorName, String authorEmail) throws Exception { rebaseService.mergeBranch(branchName, mode, authorName, authorEmail); }
+    public void cherryPick(@NonNull String commitSha, @Nullable String authorName, @Nullable String authorEmail) throws Exception { rebaseService.cherryPick(commitSha, authorName, authorEmail); }
+    public void rebase(@NonNull String upstreamRef) throws Exception { rebaseService.rebase(upstreamRef); }
+    public void rebaseContinue(@Nullable String authorName, @Nullable String authorEmail) throws Exception { rebaseService.rebaseContinue(authorName, authorEmail); }
+    public void rebaseSkip() throws Exception { rebaseService.rebaseSkip(); }
+    public void rebaseAbort() throws Exception { rebaseService.rebaseAbort(); }
+    public void checkoutCommitDetached(@NonNull String commitSha) throws Exception { rebaseService.checkoutCommitDetached(commitSha); }
+    @NonNull public RepoStateInfo getRepositoryStateSummary() { return rebaseService.getRepositoryStateSummary(); }
+    public boolean removeStaleIndexLock() { return rebaseService.removeStaleIndexLock(); }
+
     public void renameBranch(String oldName, String newName) throws Exception { branchService.renameBranch(oldName, newName); }
+    @NonNull public List<TagItem> listTags() throws Exception { return tagService.listTags(); }
+    public void createTag(@NonNull String name, @Nullable String targetSha, boolean annotated, @Nullable String message, @Nullable String authorName, @Nullable String authorEmail) throws Exception { tagService.createTag(name, targetSha, annotated, message, authorName, authorEmail); }
+    public void deleteTag(@NonNull String name) throws Exception { tagService.deleteTag(name); }
+    public void checkoutTag(@NonNull String name) throws Exception { tagService.checkoutTag(name); }
+    public String pushTags(@NonNull String remoteName, @Nullable String pat, @Nullable String username) throws Exception { return tagService.pushTags(remoteName, pat, username); }
+    public String deleteRemoteTag(@NonNull String remoteName, @NonNull String tagName, @Nullable String pat, @Nullable String username) throws Exception { return tagService.deleteRemoteTag(remoteName, tagName, pat, username); }
+
+    @NonNull public List<RemoteItem> listRemotes() throws Exception { return remoteService.listRemotes(); }
+    public void addRemote(@NonNull String name, @NonNull String url) throws Exception { remoteService.addRemote(name, url); }
+    public void setRemoteUrl(@NonNull String name, @NonNull String url) throws Exception { remoteService.setRemoteUrl(name, url); }
+    public void renameRemote(@NonNull String oldName, @NonNull String newName) throws Exception { remoteService.renameRemote(oldName, newName); }
+    public void removeRemote(@NonNull String name) throws Exception { remoteService.removeRemote(name); }
+    public String fetchAll(@Nullable String pat, @Nullable String username) throws Exception { return remoteService.fetchAll(pat, username); }
+    public String fetchFromRemote(@NonNull String remoteName, @Nullable String pat, @Nullable String username) throws Exception { return remoteService.fetch(remoteName, pat, username); }
+    public String pushToRemote(@NonNull String remoteName, @Nullable String pat, @Nullable String username, @Nullable String branch, boolean forceWithLease) throws Exception { return remoteService.push(remoteName, pat, username, branch, forceWithLease); }
+    public String pullFromRemote(@NonNull String remoteName, @Nullable String pat, @Nullable String username, @Nullable String branch, @Nullable String authorName, @Nullable String authorEmail, boolean rebase, boolean autostash) throws Exception { return remoteService.pull(remoteName, pat, username, branch, authorName, authorEmail, rebase, autostash); }
+    public String syncWithRemote(@NonNull String remoteName, @Nullable String pat, @Nullable String username, @Nullable String branch, @Nullable String authorName, @Nullable String authorEmail, boolean rebase, boolean autostash) throws Exception { return remoteService.sync(remoteName, pat, username, branch, authorName, authorEmail, rebase, autostash); }
+
     public String push(String remoteUrl, String pat, String branch) throws Exception { return branchService.push(remoteUrl, pat, branch); }
     public String pull(String remoteUrl, String pat, String branch) throws Exception { return branchService.pull(remoteUrl, pat, branch, null, null); }
     public String pull(String remoteUrl, String pat, String branch, String authorName, String authorEmail) throws Exception { return branchService.pull(remoteUrl, pat, branch, authorName, authorEmail); }
@@ -225,11 +261,14 @@ public class GitRepository {
     public List<CommitItem> getIncomingCommits(String localBranch, String remoteBranch) throws Exception { return branchService.getIncomingCommits(localBranch, remoteBranch); }
     public List<CommitItem> getBranchCommits(String refName, int limit) throws Exception { return branchService.getBranchCommits(refName, limit); }
     public List<GitFileItem> getChangedFilesBetweenRefs(String oldRef, String newRef) throws Exception { return branchService.getChangedFilesBetweenRefs(oldRef, newRef); }
-    public void stashCreate() throws Exception { branchService.stashCreate(null); }
-    public void stashCreate(String message) throws Exception { branchService.stashCreate(message); }
+    public void stashCreate() throws Exception { branchService.stashCreate(null, false); }
+    public void stashCreate(String message) throws Exception { branchService.stashCreate(message, false); }
+    public void stashCreate(String message, boolean includeUntracked) throws Exception { branchService.stashCreate(message, includeUntracked); }
     public void stashApply(int stashId) throws Exception { branchService.stashApply(stashId); }
     public void stashPop(int stashId) throws Exception { branchService.stashPop(stashId); }
     public void stashDrop(int stashId) throws Exception { branchService.stashDrop(stashId); }
+    public void clearStashes() throws Exception { branchService.clearStashes(); }
+    public void createBranchFromStash(int stashId, @NonNull String branchName) throws Exception { branchService.createBranchFromStash(stashId, branchName); }
     public Collection<RevCommit> stashList() throws Exception { return branchService.stashList(); }
     public void softReset(String commitRef) throws Exception { branchService.reset(ResetCommand.ResetType.SOFT, commitRef); }
     public void mixedReset(String commitRef) throws Exception { branchService.reset(ResetCommand.ResetType.MIXED, commitRef); }

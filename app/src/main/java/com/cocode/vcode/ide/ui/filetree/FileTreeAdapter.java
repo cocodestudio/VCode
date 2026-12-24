@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -49,7 +50,7 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
     private final FileTreeListener listener;
     private final int indentWidthPx;
     private Map<String, FileStatus.Type> gitStatusMap;
-    private java.util.Set<String> ignoredPaths;
+    private Set<String> ignoredPaths;
     private String rootPath;
     private String projectName;
 
@@ -223,7 +224,7 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
      * Updates the Git status mapping and refreshes the UI badges without rebinding entire items.
      */
     public void setGitStatuses(Map<String, FileStatus.Type> statuses) {
-        if (java.util.Objects.equals(this.gitStatusMap, statuses)) {
+        if (Objects.equals(this.gitStatusMap, statuses)) {
             return;
         }
         this.gitStatusMap = statuses;
@@ -232,8 +233,8 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
         }
     }
 
-    public void setIgnoredPaths(java.util.Set<String> ignoredPaths) {
-        if (java.util.Objects.equals(this.ignoredPaths, ignoredPaths)) {
+    public void setIgnoredPaths(Set<String> ignoredPaths) {
+        if (Objects.equals(this.ignoredPaths, ignoredPaths)) {
             return;
         }
         this.ignoredPaths = ignoredPaths;

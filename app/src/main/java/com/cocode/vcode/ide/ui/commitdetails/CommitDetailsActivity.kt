@@ -59,7 +59,9 @@ import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.git.model.GitFileItem
 import com.cocode.vcode.ide.ui.base.BaseActivity
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.ResetCommitDialog
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity
 import com.cocode.vcode.ide.ui.git.compose.GitStatusBadge
 import com.cocode.vcode.ide.ui.git.compose.observeAsComposeState
@@ -119,6 +121,24 @@ class CommitDetailsActivity : BaseActivity() {
                         )
                     },
                     onRevertClick = { viewModel.revertCommit() },
+                    onCherryPickClick = { viewModel.cherryPick() },
+                    onCheckoutDetachedClick = {
+                        val sha = viewModel.commitSha.value.orEmpty()
+                        if (sha.isNotBlank()) {
+                            val confirm = ConfirmDialogConfig(
+                                "checkout_detached_confirm",
+                                getString(R.string.vcode_git_action_checkout_detached),
+                                getString(R.string.vcode_git_checkout_detached_confirm_desc, sha.take(7)),
+                                getString(R.string.vcode_checkout_branch),
+                                getString(EditorUiR.string.vcode_action_cancel),
+                                false,
+                                R.drawable.ic_code_branch
+                            )
+                            UnifiedConfirmDialog.newInstance(confirm)
+                                .setOnConfirmListener { viewModel.checkoutDetached() }
+                                .show(supportFragmentManager, "UnifiedConfirmDialog")
+                        }
+                    },
                     onResetClick = {
                         val sha = viewModel.commitSha.value
                         val msg = viewModel.commitMessage.value.orEmpty()
@@ -162,6 +182,8 @@ private fun CommitDetailsRoot(
     onBackClick: () -> Unit,
     onFileClick: (GitFileItem) -> Unit,
     onRevertClick: () -> Unit,
+    onCherryPickClick: () -> Unit,
+    onCheckoutDetachedClick: () -> Unit,
     onResetClick: () -> Unit
 ) {
     val colors = VCodeTheme.colors
@@ -236,6 +258,8 @@ private fun CommitDetailsRoot(
                         if (!isReadOnly) {
                             CommitActionsCard(
                                 onRevertClick = onRevertClick,
+                                onCherryPickClick = onCherryPickClick,
+                                onCheckoutDetachedClick = onCheckoutDetachedClick,
                                 onResetClick = onResetClick
                             )
                         }
@@ -269,6 +293,8 @@ private fun CommitDetailsRoot(
                         item(key = "actions") {
                             CommitActionsCard(
                                 onRevertClick = onRevertClick,
+                                onCherryPickClick = onCherryPickClick,
+                                onCheckoutDetachedClick = onCheckoutDetachedClick,
                                 onResetClick = onResetClick
                             )
                         }
@@ -449,6 +475,8 @@ private fun CommitMetadataCard(
 @Composable
 private fun CommitActionsCard(
     onRevertClick: () -> Unit,
+    onCherryPickClick: () -> Unit,
+    onCheckoutDetachedClick: () -> Unit,
     onResetClick: () -> Unit
 ) {
     val colors = VCodeTheme.colors
@@ -459,22 +487,42 @@ private fun CommitActionsCard(
         border = BorderStroke(1.dp, colors.divider),
         tonalElevation = 0.dp
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            VCodeTonalButton(
-                text = stringResource(R.string.vcode_git_action_revert),
-                onClick = onRevertClick,
-                modifier = Modifier.weight(1f)
-            )
-            VCodeOutlinedButton(
-                text = stringResource(R.string.vcode_git_action_reset_to_here),
-                onClick = onResetClick,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VCodeTonalButton(
+                    text = stringResource(R.string.vcode_git_action_revert),
+                    onClick = onRevertClick,
+                    modifier = Modifier.weight(1f)
+                )
+                VCodeOutlinedButton(
+                    text = stringResource(R.string.vcode_git_action_reset_to_here),
+                    onClick = onResetClick,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VCodeTonalButton(
+                    text = stringResource(R.string.vcode_git_action_cherry_pick),
+                    onClick = onCherryPickClick,
+                    modifier = Modifier.weight(1f)
+                )
+                VCodeOutlinedButton(
+                    text = stringResource(R.string.vcode_git_action_checkout_detached),
+                    onClick = onCheckoutDetachedClick,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

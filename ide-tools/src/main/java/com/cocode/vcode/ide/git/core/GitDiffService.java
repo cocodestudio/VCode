@@ -315,6 +315,53 @@ final class GitDiffService {
         }
     }
 
+    String getStashDiff(int stashIndex) throws Exception {
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null || git.getRepository() == null) {
+                return "";
+            }
+            Repository repository = git.getRepository();
+            ObjectId stashId = repository.resolve("stash@{" + stashIndex + "}");
+            if (stashId == null) {
+                throw new IllegalArgumentException("Stash entry not found: stash@{" + stashIndex + "}");
+            }
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            try (RevWalk walk = new RevWalk(repository);
+                 DiffFormatter df = new DiffFormatter(out)) {
+                df.setRepository(repository);
+                RevCommit stashCommit = walk.parseCommit(stashId);
+                RevCommit parent = stashCommit.getParentCount() > 0
+                        ? walk.parseCommit(stashCommit.getParent(0).getId()) : null;
+                List<DiffEntry> diffs;
+                if (parent != null) {
+                    diffs = df.scan(parent.getTree(), stashCommit.getTree());
+                } else {
+                    diffs = df.scan(new EmptyTreeIterator(),
+                            new CanonicalTreeParser(null, walk.getObjectReader(), stashCommit.getTree()));
+                }
+                for (DiffEntry entry : diffs) {
+                    try {
+                        df.format(entry);
+                    } catch (IOException e) {
+                        if (out.isTruncated()) {
+                            break;
+                        }
+                        throw e;
+                    }
+                    if (out.isTruncated()) {
+                        break;
+                    }
+                }
+            }
+            String result = out.toDiffString();
+            return isBinaryDiffOutput(result) ? BINARY_DIFF_MARKER : result;
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
     static boolean isBinaryDiffOutput(@NonNull String diffText) {
         if (diffText.isEmpty()) {
             return false;

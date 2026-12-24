@@ -49,18 +49,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentManager
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.git.core.GitRepository
 import com.cocode.vcode.ide.git.model.BranchItem
+import com.cocode.vcode.ide.git.model.TagItem
 import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.git.GitViewModel
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodeFab
+import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem
 import com.cocode.vcode.ide.ui.sheets.common.IconTintMode
+import com.cocode.vcode.ide.ui.sheets.common.InputFieldSpec
+import com.cocode.vcode.ide.ui.sheets.common.InputSheetConfig
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
 import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputBottomSheet
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.common.ValidationRule
 import com.cocode.vcode.ide.ui.sheets.git.GitFetchReviewBottomSheet
 import com.cocode.vcode.ide.ui.sheets.git.NewBranchBottomSheet
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -83,7 +90,11 @@ fun GitBranchScreen(
     val currentBranch by viewModel.currentBranch.observeAsComposeState("")
     val localBranches by viewModel.localBranches.observeAsComposeState(emptyList())
     val remoteBranches by viewModel.remoteBranches.observeAsComposeState(emptyList())
+    val tags by viewModel.tags.observeAsComposeState(emptyList())
+    val remotes by viewModel.remotes.observeAsComposeState(emptyList())
     val unmergedBranch by viewModel.branchNotMergedEvent.observeAsComposeState(null)
+    val credentialStore = remember { com.cocode.vcode.ide.git.core.GitCredentialStore() }
+    var selectedSegment by rememberSaveable { mutableStateOf(0) } // 0 = Branches, 1 = Tags
 
     LaunchedEffect(unmergedBranch) {
         val branchName = unmergedBranch
@@ -120,7 +131,7 @@ fun GitBranchScreen(
         else remoteBranches.filter { it.name.orEmpty().lowercase().contains(normalizedQuery) }
     }
 
-    val performMerge: (String) -> Unit = { sourceBranch ->
+    val performMerge: (String, GitRepository.MergeMode) -> Unit = { sourceBranch, mode ->
         if (viewModel.shouldPromptForAuthor()) {
             UnifiedInputPresets.showGitAuthorInfo(
                 fragmentManager,
@@ -130,26 +141,51 @@ fun GitBranchScreen(
                 context.getString(R.string.vcode_btn_save_and_continue)
             ) { name, email ->
                 viewModel.saveLocalAuthor(name, email)
-                viewModel.mergeBranch(sourceBranch)
+                viewModel.mergeBranch(sourceBranch, mode)
             }
         } else {
-            viewModel.mergeBranch(sourceBranch)
+            viewModel.mergeBranch(sourceBranch, mode)
         }
     }
 
     val showMergeConfirm: (String) -> Unit = { sourceBranch ->
+        val modeItems = listOf(
+            ActionItem("default", context.getString(R.string.vcode_git_merge_default), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
+            ActionItem("no_ff", context.getString(R.string.vcode_git_merge_no_ff), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
+            ActionItem("squash", context.getString(R.string.vcode_git_merge_squash), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT)
+        )
+        val config = OptionsSheetConfig(
+            "merge_mode_picker",
+            context.getString(R.string.vcode_git_merge_mode_title, sourceBranch),
+            null,
+            OptionsLayoutStyle.LIST,
+            modeItems
+        )
+        UnifiedOptionsBottomSheet.newInstance(config)
+            .setOnOptionSelectedListener { id ->
+                val mode = when (id) {
+                    "no_ff" -> GitRepository.MergeMode.NO_FF
+                    "squash" -> GitRepository.MergeMode.SQUASH
+                    else -> GitRepository.MergeMode.DEFAULT
+                }
+                performMerge(sourceBranch, mode)
+            }
+            .show(fragmentManager, "MergeModePickerSheet")
+    }
+
+    val showRebaseConfirm: (String) -> Unit = { upstreamBranch ->
         val target = currentBranch.ifBlank { "HEAD" }
         val config = ConfirmDialogConfig(
-            "merge_branch_confirm",
-            context.getString(R.string.vcode_merge_branch),
-            context.getString(R.string.vcode_merge_branch_confirm_desc, sourceBranch, target),
-            context.getString(R.string.vcode_merge_btn),
+            "rebase_branch_confirm",
+            context.getString(R.string.vcode_git_rebase_onto_branch),
+            context.getString(R.string.vcode_git_rebase_confirm_desc, target, upstreamBranch),
+            context.getString(R.string.vcode_git_state_continue),
             context.getString(EditorUiR.string.vcode_action_cancel),
             false,
-            R.drawable.ic_code_merge
+            R.drawable.ic_code_branch
         )
         UnifiedConfirmDialog.newInstance(config)
-            .setOnConfirmListener { performMerge(sourceBranch) }
+            .setOnConfirmListener { viewModel.rebase(upstreamBranch) }
             .show(fragmentManager, "UnifiedConfirmDialog")
     }
 
@@ -160,7 +196,7 @@ fun GitBranchScreen(
             viewModel.repository,
             activeLocal,
             remoteBranchName
-        ) { performMerge(remoteBranchName) }
+        ) { performMerge(remoteBranchName, GitRepository.MergeMode.DEFAULT) }
     }
 
     val openBranchOverflow: (BranchItem) -> Unit = { item ->
@@ -225,6 +261,17 @@ fun GitBranchScreen(
                     )
                 )
                 actions["merge_local"] = { showMergeConfirm(item.name) }
+
+                items.add(
+                    ActionItem(
+                        "rebase_local",
+                        context.getString(R.string.vcode_git_rebase_onto_branch),
+                        null,
+                        R.drawable.ic_code_branch,
+                        IconTintMode.DEFAULT
+                    )
+                )
+                actions["rebase_local"] = { showRebaseConfirm(item.name) }
             }
 
             items.add(
@@ -303,6 +350,100 @@ fun GitBranchScreen(
         }
     }
 
+    val openCreateTagDialog: () -> Unit = {
+        val config = InputSheetConfig(
+            requestKey = "create_tag",
+            title = context.getString(R.string.vcode_git_create_tag),
+            fields = listOf(
+                InputFieldSpec(
+                    key = "tag_name",
+                    label = context.getString(R.string.vcode_git_segment_tags),
+                    hint = context.getString(R.string.vcode_git_tag_name_hint),
+                    validator = ValidationRule.nonEmpty(R.string.vcode_name_required)
+                ),
+                InputFieldSpec(
+                    key = "tag_message",
+                    label = context.getString(R.string.vcode_git_tag_annotated),
+                    hint = context.getString(R.string.vcode_git_tag_message_hint)
+                )
+            ),
+            positiveLabel = context.getString(R.string.vcode_git_create_tag)
+        )
+        UnifiedInputBottomSheet.newInstance(config)
+            .setOnSubmitListener { values ->
+                val cleanName = values["tag_name"].orEmpty().trim()
+                val cleanMessage = values["tag_message"].orEmpty().trim()
+                if (cleanName.isNotEmpty()) {
+                    val annotated = cleanMessage.isNotEmpty()
+                    viewModel.createTag(cleanName, null, annotated, if (annotated) cleanMessage else null)
+                }
+            }
+            .show(fragmentManager, "CreateTagSheet")
+    }
+
+    val openTagOverflow: (TagItem) -> Unit = { tag ->
+        val activeRemote = remotes.firstOrNull()?.name ?: "origin"
+        val items = listOf(
+            ActionItem("checkout_tag", context.getString(R.string.vcode_git_tag_checkout), null, R.drawable.ic_code_branch, IconTintMode.DEFAULT),
+            ActionItem("copy_sha", context.getString(R.string.vcode_git_action_copy_sha), null, EditorUiR.drawable.ic_copy, IconTintMode.DEFAULT),
+            ActionItem("delete_local", context.getString(R.string.vcode_git_tag_delete_local), null, R.drawable.ic_trash, IconTintMode.ERROR, true),
+            ActionItem("delete_remote", context.getString(R.string.vcode_git_tag_delete_remote), null, R.drawable.ic_trash, IconTintMode.ERROR, true)
+        )
+        val config = OptionsSheetConfig(
+            "tag_options",
+            context.getString(R.string.vcode_git_tag_options_title, tag.name),
+            null,
+            OptionsLayoutStyle.LIST,
+            items
+        )
+        UnifiedOptionsBottomSheet.newInstance(config)
+            .setOnOptionSelectedListener { id ->
+                when (id) {
+                    "checkout_tag" -> {
+                        val confirm = ConfirmDialogConfig(
+                            "checkout_tag_confirm",
+                            context.getString(R.string.vcode_git_tag_checkout),
+                            context.getString(R.string.vcode_git_tag_checkout_confirm_desc, tag.name),
+                            context.getString(R.string.vcode_checkout_branch),
+                            context.getString(EditorUiR.string.vcode_action_cancel),
+                            false,
+                            R.drawable.ic_code_branch
+                        )
+                        UnifiedConfirmDialog.newInstance(confirm)
+                            .setOnConfirmListener { viewModel.checkoutTag(tag.name) }
+                            .show(fragmentManager, "UnifiedConfirmDialog")
+                    }
+                    "copy_sha" -> {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cb?.setPrimaryClip(ClipData.newPlainText("Tag SHA", tag.targetSha))
+                        Toast.makeText(context, R.string.vcode_commit_sha_copied, Toast.LENGTH_SHORT).show()
+                    }
+                    "delete_local" -> {
+                        val confirm = ConfirmDialogConfig(
+                            "delete_local_tag_confirm",
+                            context.getString(R.string.vcode_git_tag_delete_local),
+                            context.getString(R.string.vcode_git_tag_delete_confirm_desc, tag.name),
+                            context.getString(R.string.vcode_git_tag_delete_local),
+                            context.getString(EditorUiR.string.vcode_action_cancel),
+                            true,
+                            R.drawable.ic_trash
+                        )
+                        UnifiedConfirmDialog.newInstance(confirm)
+                            .setOnConfirmListener { viewModel.deleteTag(tag.name) }
+                            .show(fragmentManager, "UnifiedConfirmDialog")
+                    }
+                    "delete_remote" -> {
+                        val pat = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getToken(context) else null }.getOrNull()
+                        val user = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getUsername(context) else null }.getOrNull()
+                        viewModel.deleteRemoteTag(activeRemote, tag.name, pat, user) { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .show(fragmentManager, "TagOptionsSheet")
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -310,19 +451,100 @@ fun GitBranchScreen(
     ) {
         val isTwoPane = maxWidth >= TabletBreakpoint
 
-        if (isTwoPane) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .weight(0.38f)
-                        .fillMaxHeight()
-                        .padding(16.dp)
-                ) {
-                    ActiveBranchCard(branchName = currentBranch)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Segmented switcher: Branches | Tags
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val segments = listOf(
+                    stringResource(R.string.vcode_git_segment_branches),
+                    stringResource(R.string.vcode_git_segment_tags) + if (tags.isNotEmpty()) " (${tags.size})" else ""
+                )
+                segments.forEachIndexed { index, label ->
+                    val selected = selectedSegment == index
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Tab) { selectedSegment = index },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) VCodeTheme.colors.primaryContainer else VCodeTheme.colors.bgCard,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) VCodeTheme.colors.accentPrimary.copy(alpha = 0.45f) else VCodeTheme.colors.divider
+                        ),
+                        tonalElevation = 0.dp
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = VCodeTheme.typography.button.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (selected) VCodeTheme.colors.onPrimaryContainer else VCodeTheme.colors.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
+            }
 
-                VerticalDivider(thickness = 1.dp, color = VCodeTheme.colors.divider)
+            if (selectedSegment == 1) {
+                TagsListPane(
+                    tags = tags,
+                    onPushTags = {
+                        val activeRemote = remotes.firstOrNull()?.name ?: "origin"
+                        val pat = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getToken(context) else null }.getOrNull()
+                        val user = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getUsername(context) else null }.getOrNull()
+                        viewModel.pushTags(activeRemote, pat, user) { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onTagOverflow = openTagOverflow,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (isTwoPane) {
+                Row(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .fillMaxHeight()
+                            .padding(16.dp)
+                    ) {
+                        ActiveBranchCard(branchName = currentBranch)
+                    }
 
+                    VerticalDivider(thickness = 1.dp, color = VCodeTheme.colors.divider)
+
+                    BranchListsPane(
+                        showSearch = showSearch,
+                        searchQuery = searchQuery,
+                        onSearchChange = { searchQuery = it },
+                        filteredLocal = filteredLocal,
+                        filteredRemote = filteredRemote,
+                        remoteTotalCount = remoteBranches.size,
+                        isLocalExpanded = isLocalExpanded,
+                        onToggleLocal = { isLocalExpanded = !isLocalExpanded },
+                        isRemoteExpanded = isRemoteExpanded,
+                        onToggleRemote = { isRemoteExpanded = !isRemoteExpanded },
+                        onBranchClick = onBranchRowClick,
+                        onOverflowClick = openBranchOverflow,
+                        showActiveHeaderCard = false,
+                        currentBranch = currentBranch,
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .fillMaxHeight()
+                    )
+                }
+            } else {
                 BranchListsPane(
                     showSearch = showSearch,
                     searchQuery = searchQuery,
@@ -336,41 +558,149 @@ fun GitBranchScreen(
                     onToggleRemote = { isRemoteExpanded = !isRemoteExpanded },
                     onBranchClick = onBranchRowClick,
                     onOverflowClick = openBranchOverflow,
-                    showActiveHeaderCard = false,
+                    showActiveHeaderCard = true,
                     currentBranch = currentBranch,
                     modifier = Modifier
-                        .weight(0.62f)
-                        .fillMaxHeight()
+                        .weight(1f)
+                        .fillMaxWidth()
                 )
             }
-        } else {
-            BranchListsPane(
-                showSearch = showSearch,
-                searchQuery = searchQuery,
-                onSearchChange = { searchQuery = it },
-                filteredLocal = filteredLocal,
-                filteredRemote = filteredRemote,
-                remoteTotalCount = remoteBranches.size,
-                isLocalExpanded = isLocalExpanded,
-                onToggleLocal = { isLocalExpanded = !isLocalExpanded },
-                isRemoteExpanded = isRemoteExpanded,
-                onToggleRemote = { isRemoteExpanded = !isRemoteExpanded },
-                onBranchClick = onBranchRowClick,
-                onOverflowClick = openBranchOverflow,
-                showActiveHeaderCard = true,
-                currentBranch = currentBranch,
-                modifier = Modifier.fillMaxSize()
-            )
         }
 
         VCodeFab(
             iconRes = R.drawable.ic_plus,
-            contentDescription = stringResource(R.string.vcode_new_branch),
-            onClick = { NewBranchBottomSheet().show(fragmentManager, "new_branch") },
+            contentDescription = stringResource(
+                if (selectedSegment == 1) R.string.vcode_git_create_tag else R.string.vcode_new_branch
+            ),
+            onClick = {
+                if (selectedSegment == 1) openCreateTagDialog()
+                else NewBranchBottomSheet().show(fragmentManager, "new_branch")
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
         )
+    }
+}
+
+@Composable
+private fun TagsListPane(
+    tags: List<TagItem>,
+    onPushTags: () -> Unit,
+    onTagOverflow: (TagItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (tags.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.vcode_git_segment_tags),
+                    style = typography.sectionHeader,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                VCodeTonalButton(
+                    text = stringResource(R.string.vcode_git_push_tags),
+                    onClick = onPushTags,
+                    useTextButtonTypography = true
+                )
+            }
+        }
+
+        if (tags.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                VCodeEmptyState(
+                    iconRes = R.drawable.ic_code_branch,
+                    title = stringResource(R.string.vcode_git_no_tags_yet),
+                    description = stringResource(R.string.vcode_git_no_tags_desc)
+                )
+            }
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(tags.size, key = { tags[it].name }) { index ->
+                val tag = tags[index]
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.bgCard,
+                    border = BorderStroke(1.dp, colors.divider),
+                    tonalElevation = 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = tag.name,
+                                    style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(colors.bgElevated)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (tag.isAnnotated) R.string.vcode_git_tag_annotated
+                                            else R.string.vcode_git_tag_lightweight
+                                        ),
+                                        style = typography.badge,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tag.targetSha.take(7) + if (tag.message.isNotBlank()) " • ${tag.message}" else "",
+                                style = typography.codeSmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { onTagOverflow(tag) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
+                                contentDescription = stringResource(R.string.vcode_git_more_options),
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -62,6 +62,7 @@ import com.cocode.vcode.ide.data.repository.ProjectRepository
 import com.cocode.vcode.ide.git.core.GitCredentialStore
 import com.cocode.vcode.ide.git.core.GitRepository
 import com.cocode.vcode.ide.git.github.GitHubApiClient
+import com.cocode.vcode.ide.git.model.RemoteItem
 import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.GitErrorDialog
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
@@ -72,8 +73,16 @@ import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
+import com.cocode.vcode.ide.ui.sheets.common.ActionItem
+import com.cocode.vcode.ide.ui.sheets.common.IconTintMode
+import com.cocode.vcode.ide.ui.sheets.common.InputFieldSpec
+import com.cocode.vcode.ide.ui.sheets.common.InputSheetConfig
+import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
+import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputBottomSheet
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.common.ValidationRule
 import com.cocode.vcode.ide.ui.sheets.git.CreateGitHubRepoBottomSheet
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet
 import com.cocode.vcode.ide.ui.sheets.git.GitFetchReviewBottomSheet
@@ -116,6 +125,16 @@ fun GitRemoteScreen(
     val localBranches by viewModel.localBranches.observeAsComposeState(emptyList())
     val currentBranch by viewModel.currentBranch.observeAsComposeState("")
     val aheadBehind by viewModel.aheadBehind.observeAsComposeState(null)
+    val remotes by viewModel.remotes.observeAsComposeState(emptyList())
+    var selectedRemoteName by rememberSaveable { mutableStateOf("origin") }
+    var pullWithRebase by rememberSaveable { mutableStateOf(false) }
+    var pullWithAutostash by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(remotes) {
+        if (remotes.isNotEmpty() && remotes.none { it.name == selectedRemoteName }) {
+            selectedRemoteName = remotes.first().name
+        }
+    }
 
     var hasGitHubAuth by remember { mutableStateOf(credentialStore.hasCredentials(context)) }
     var githubUsername by remember {
@@ -447,6 +466,129 @@ fun GitRemoteScreen(
                 onLinkClick = openGitHubLogin,
                 onDisconnectClick = confirmDisconnectGitHub
             )
+            RemotesCrudCard(
+                remotes = remotes,
+                selectedRemoteName = selectedRemoteName,
+                onSelectRemote = { remote ->
+                    selectedRemoteName = remote.name
+                    remoteUrl = remote.fetchUrl
+                    lastPersistedUrl = remote.fetchUrl
+                },
+                onAddRemote = {
+                    val addCfg = InputSheetConfig(
+                        requestKey = "add_remote",
+                        title = context.getString(R.string.vcode_git_remote_add),
+                        fields = listOf(
+                            InputFieldSpec(
+                                key = "name",
+                                label = context.getString(R.string.vcode_git_remotes_section_title),
+                                hint = context.getString(R.string.vcode_git_remote_name_hint),
+                                validator = ValidationRule.nonEmpty(R.string.vcode_name_required)
+                            ),
+                            InputFieldSpec(
+                                key = "url",
+                                label = context.getString(R.string.vcode_remote_url_label),
+                                hint = context.getString(R.string.vcode_git_remote_url_hint),
+                                validator = ValidationRule.nonEmpty(R.string.vcode_url_cannot_be_empty)
+                            )
+                        ),
+                        positiveLabel = context.getString(R.string.vcode_git_remote_add)
+                    )
+                    UnifiedInputBottomSheet.newInstance(addCfg)
+                        .setOnSubmitListener { values ->
+                            val cleanName = values["name"].orEmpty().trim()
+                            val cleanUrl = values["url"].orEmpty().trim()
+                            if (cleanName.isNotEmpty() && cleanUrl.isNotEmpty()) {
+                                viewModel.addRemote(cleanName, cleanUrl)
+                                selectedRemoteName = cleanName
+                                remoteUrl = cleanUrl
+                                lastPersistedUrl = cleanUrl
+                            }
+                        }
+                        .show(fragmentManager, "AddRemoteSheet")
+                },
+                onRemoteOverflow = { remote ->
+                    val items = listOf(
+                        ActionItem("edit_url", context.getString(R.string.vcode_git_remote_edit), null, EditorUiR.drawable.ic_pen, IconTintMode.DEFAULT),
+                        ActionItem("rename", context.getString(R.string.vcode_git_remote_rename), null, EditorUiR.drawable.ic_pen, IconTintMode.DEFAULT),
+                        ActionItem("remove", context.getString(R.string.vcode_git_remote_remove), null, R.drawable.ic_trash, IconTintMode.ERROR, true)
+                    )
+                    val cfg = OptionsSheetConfig("remote_options", remote.name, null, OptionsLayoutStyle.LIST, items)
+                    UnifiedOptionsBottomSheet.newInstance(cfg)
+                        .setOnOptionSelectedListener { id ->
+                            when (id) {
+                                "edit_url" -> {
+                                    val urlCfg = InputSheetConfig(
+                                        requestKey = "edit_remote_url",
+                                        title = context.getString(R.string.vcode_git_remote_edit),
+                                        fields = listOf(
+                                            InputFieldSpec(
+                                                key = "url",
+                                                label = context.getString(R.string.vcode_remote_url_label),
+                                                hint = context.getString(R.string.vcode_git_remote_url_hint),
+                                                initialValue = remote.fetchUrl,
+                                                validator = ValidationRule.nonEmpty(R.string.vcode_url_cannot_be_empty)
+                                            )
+                                        ),
+                                        positiveLabel = context.getString(R.string.vcode_btn_save_and_continue)
+                                    )
+                                    UnifiedInputBottomSheet.newInstance(urlCfg)
+                                        .setOnSubmitListener { values ->
+                                            val clean = values["url"].orEmpty().trim()
+                                            if (clean.isNotEmpty()) {
+                                                viewModel.setRemoteUrl(remote.name, clean)
+                                                if (remote.name == selectedRemoteName) {
+                                                    remoteUrl = clean
+                                                    lastPersistedUrl = clean
+                                                }
+                                            }
+                                        }
+                                        .show(fragmentManager, "EditRemoteUrlSheet")
+                                }
+                                "rename" -> {
+                                    val renameCfg = InputSheetConfig(
+                                        requestKey = "rename_remote",
+                                        title = context.getString(R.string.vcode_git_remote_rename),
+                                        fields = listOf(
+                                            InputFieldSpec(
+                                                key = "name",
+                                                label = context.getString(R.string.vcode_git_remotes_section_title),
+                                                hint = context.getString(R.string.vcode_git_remote_name_hint),
+                                                initialValue = remote.name,
+                                                validator = ValidationRule.nonEmpty(R.string.vcode_name_required)
+                                            )
+                                        ),
+                                        positiveLabel = context.getString(R.string.vcode_btn_save_and_continue)
+                                    )
+                                    UnifiedInputBottomSheet.newInstance(renameCfg)
+                                        .setOnSubmitListener { values ->
+                                            val clean = values["name"].orEmpty().trim()
+                                            if (clean.isNotEmpty() && clean != remote.name) {
+                                                viewModel.renameRemote(remote.name, clean)
+                                                if (selectedRemoteName == remote.name) selectedRemoteName = clean
+                                            }
+                                        }
+                                        .show(fragmentManager, "RenameRemoteSheet")
+                                }
+                                "remove" -> {
+                                    val confirm = ConfirmDialogConfig(
+                                        "remove_remote_confirm",
+                                        context.getString(R.string.vcode_git_remote_remove),
+                                        context.getString(R.string.vcode_git_remote_remove_confirm_desc, remote.name),
+                                        context.getString(R.string.vcode_git_remote_remove),
+                                        context.getString(EditorUiR.string.vcode_action_cancel),
+                                        true,
+                                        R.drawable.ic_trash
+                                    )
+                                    UnifiedConfirmDialog.newInstance(confirm)
+                                        .setOnConfirmListener { viewModel.removeRemote(remote.name) }
+                                        .show(fragmentManager, "UnifiedConfirmDialog")
+                                }
+                            }
+                        }
+                        .show(fragmentManager, "RemoteOptionsSheet")
+                }
+            )
             RemoteConfigCard(
                 remoteUrl = remoteUrl,
                 onUrlChange = { updated ->
@@ -471,12 +613,114 @@ fun GitRemoteScreen(
             SyncActionsCard(
                 enabled = !isSyncing,
                 aheadBehind = aheadBehind,
+                pullWithRebase = pullWithRebase,
+                onToggleRebase = { pullWithRebase = !pullWithRebase },
+                pullWithAutostash = pullWithAutostash,
+                onToggleAutostash = { pullWithAutostash = !pullWithAutostash },
                 onFetch = { runRemoteOp("fetch") },
-                onPull = { runRemoteOp("pull") },
+                onFetchAll = {
+                    val pat = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getToken(context) else null }.getOrNull()
+                    val user = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getUsername(context) else null }.getOrNull()
+                    isSyncing = true
+                    viewModel.fetchAll(pat, user) { summary ->
+                        isSyncing = false
+                        statusText = summary
+                        statusTone = RemoteStatusTone.INFO
+                    }
+                },
+                onPull = {
+                    if (remotes.isNotEmpty()) {
+                        val pat = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getToken(context) else null }.getOrNull()
+                        val user = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getUsername(context) else null }.getOrNull()
+                        val branch = targetBranch.ifBlank { currentBranch.ifBlank { "main" } }
+                        isSyncing = true
+                        statusText = context.getString(R.string.vcode_git_sync_running, "pull")
+                        statusTone = RemoteStatusTone.INFO
+                        ExecutorProvider.getInstance().runOnIo {
+                            try {
+                                val summary = viewModel.pullFromRemoteSync(selectedRemoteName, pat, user, branch, pullWithRebase, pullWithAutostash)
+                                ExecutorProvider.getInstance().runOnMain {
+                                    isSyncing = false
+                                    statusText = summary
+                                    statusTone = RemoteStatusTone.INFO
+                                    viewModel.refreshAll()
+                                }
+                            } catch (e: Exception) {
+                                val msg = e.message ?: context.getString(R.string.vcode_git_unknown_error)
+                                ExecutorProvider.getInstance().runOnMain {
+                                    isSyncing = false
+                                    statusText = context.getString(R.string.vcode_git_operation_error_status, msg)
+                                    statusTone = RemoteStatusTone.ERROR
+                                }
+                            }
+                        }
+                    } else {
+                        runRemoteOp("pull")
+                    }
+                },
                 onPush = { runRemoteOp("push") },
+                onSync = {
+                    val pat = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getToken(context) else null }.getOrNull()
+                    val user = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getUsername(context) else null }.getOrNull()
+                    val branch = targetBranch.ifBlank { currentBranch.ifBlank { "main" } }
+                    isSyncing = true
+                    statusText = context.getString(R.string.vcode_git_sync_running, "sync")
+                    statusTone = RemoteStatusTone.INFO
+                    ExecutorProvider.getInstance().runOnIo {
+                        try {
+                            val summary = viewModel.syncWithRemoteSync(selectedRemoteName, pat, user, branch, pullWithRebase, pullWithAutostash)
+                            ExecutorProvider.getInstance().runOnMain {
+                                isSyncing = false
+                                statusText = summary
+                                statusTone = RemoteStatusTone.INFO
+                                viewModel.refreshAll()
+                            }
+                        } catch (e: Exception) {
+                            val msg = e.message ?: context.getString(R.string.vcode_git_unknown_error)
+                            ExecutorProvider.getInstance().runOnMain {
+                                isSyncing = false
+                                statusText = context.getString(R.string.vcode_git_operation_error_status, msg)
+                                statusTone = RemoteStatusTone.ERROR
+                            }
+                        }
+                    }
+                },
+                onForcePushLease = {
+                    val branch = targetBranch.ifBlank { currentBranch.ifBlank { "main" } }
+                    val confirm = ConfirmDialogConfig(
+                        "force_push_lease_confirm",
+                        context.getString(R.string.vcode_git_remote_force_push_lease),
+                        context.getString(R.string.vcode_git_remote_force_push_confirm_desc, branch, selectedRemoteName),
+                        context.getString(R.string.vcode_git_remote_force_push_lease),
+                        context.getString(EditorUiR.string.vcode_action_cancel),
+                        true,
+                        EditorUiR.drawable.ic_triangle_exclamation
+                    )
+                    UnifiedConfirmDialog.newInstance(confirm)
+                        .setOnConfirmListener {
+                            val pat = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getToken(context) else null }.getOrNull()
+                            val user = runCatching { if (credentialStore.hasCredentials(context)) credentialStore.getUsername(context) else null }.getOrNull()
+                            isSyncing = true
+                            viewModel.pushToRemote(
+                                selectedRemoteName, pat, user, branch, true,
+                                { summary ->
+                                    isSyncing = false
+                                    statusText = summary
+                                    statusTone = RemoteStatusTone.INFO
+                                },
+                                { error ->
+                                    isSyncing = false
+                                    val msg = error.message ?: context.getString(R.string.vcode_git_unknown_error)
+                                    statusText = context.getString(R.string.vcode_git_operation_error_status, msg)
+                                    statusTone = RemoteStatusTone.ERROR
+                                }
+                            )
+                        }
+                        .show(fragmentManager, "UnifiedConfirmDialog")
+                },
                 onReview = {
                     val branch = targetBranch.ifBlank { currentBranch.ifBlank { "main" } }
-                    showFetchReview(branch, "origin/$branch")
+                    showFetchReview(branch, "$selectedRemoteName/$branch")
                 }
             )
             SyncStatusCard(
@@ -749,12 +993,114 @@ private fun RemoteConfigCard(
 }
 
 @Composable
+private fun RemotesCrudCard(
+    remotes: List<RemoteItem>,
+    selectedRemoteName: String,
+    onSelectRemote: (RemoteItem) -> Unit,
+    onAddRemote: () -> Unit,
+    onRemoteOverflow: (RemoteItem) -> Unit
+) {
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SectionCardShape,
+        color = colors.bgCard,
+        border = BorderStroke(1.dp, colors.divider),
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.vcode_git_remotes_section_title),
+                    style = typography.sectionHeader,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                GitHeaderTextAction(
+                    text = stringResource(R.string.vcode_git_remote_add),
+                    onClick = onAddRemote,
+                    contentColor = colors.accentPrimary
+                )
+            }
+
+            remotes.forEach { remote ->
+                val isSelected = remote.name == selectedRemoteName
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(SelectorShape)
+                        .clickable { onSelectRemote(remote) },
+                    shape = SelectorShape,
+                    color = if (isSelected) colors.primaryContainer.copy(alpha = 0.3f) else colors.bgElevated,
+                    border = BorderStroke(1.dp, if (isSelected) colors.accentPrimary.copy(alpha = 0.5f) else colors.divider),
+                    tonalElevation = 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = remote.name,
+                                style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isSelected) colors.accentPrimary else colors.textPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = remote.fetchUrl,
+                                style = typography.codeSmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { onRemoteOverflow(remote) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
+                                contentDescription = stringResource(R.string.vcode_git_more_options),
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SyncActionsCard(
     enabled: Boolean,
     aheadBehind: GitViewModel.AheadBehindInfo?,
+    pullWithRebase: Boolean,
+    onToggleRebase: () -> Unit,
+    pullWithAutostash: Boolean,
+    onToggleAutostash: () -> Unit,
     onFetch: () -> Unit,
+    onFetchAll: () -> Unit,
     onPull: () -> Unit,
     onPush: () -> Unit,
+    onSync: () -> Unit,
+    onForcePushLease: () -> Unit,
     onReview: () -> Unit
 ) {
     val colors = VCodeTheme.colors
@@ -787,7 +1133,16 @@ private fun SyncActionsCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            VCodePrimaryButton(
+                text = stringResource(R.string.vcode_git_remote_sync),
+                onClick = onSync,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -805,7 +1160,7 @@ private fun SyncActionsCard(
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 )
-                VCodePrimaryButton(
+                VCodeTonalButton(
                     text = stringResource(R.string.vcode_action_push),
                     onClick = onPush,
                     enabled = enabled,
@@ -815,11 +1170,70 @@ private fun SyncActionsCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            VCodeOutlinedButton(
-                text = stringResource(R.string.vcode_review_remote_changes),
-                onClick = onReview,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = enabled, role = Role.Checkbox, onClick = onToggleRebase),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (pullWithRebase) colors.primaryContainer.copy(alpha = 0.65f) else colors.bgElevated,
+                    border = BorderStroke(1.dp, if (pullWithRebase) colors.accentPrimary else colors.divider),
+                    tonalElevation = 0.dp
+                ) {
+                    Text(
+                        text = stringResource(R.string.vcode_git_remote_pull_rebase),
+                        style = typography.badge.copy(fontWeight = FontWeight.Medium),
+                        color = if (pullWithRebase) colors.accentPrimary else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = enabled, role = Role.Checkbox, onClick = onToggleAutostash),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (pullWithAutostash) colors.primaryContainer.copy(alpha = 0.65f) else colors.bgElevated,
+                    border = BorderStroke(1.dp, if (pullWithAutostash) colors.accentPrimary else colors.divider),
+                    tonalElevation = 0.dp
+                ) {
+                    Text(
+                        text = stringResource(R.string.vcode_git_remote_pull_autostash),
+                        style = typography.badge.copy(fontWeight = FontWeight.Medium),
+                        color = if (pullWithAutostash) colors.accentPrimary else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VCodeOutlinedButton(
+                    text = stringResource(R.string.vcode_git_remote_fetch_all),
+                    onClick = onFetchAll,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                )
+                VCodeOutlinedButton(
+                    text = stringResource(R.string.vcode_review_remote_changes),
+                    onClick = onReview,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            GitHeaderTextAction(
+                text = stringResource(R.string.vcode_git_remote_force_push_lease),
+                onClick = onForcePushLease,
+                contentColor = colors.accentError
             )
         }
     }

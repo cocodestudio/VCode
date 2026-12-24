@@ -21,7 +21,14 @@ import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.git.model.GitFileItem;
+import com.cocode.vcode.ide.git.model.RemoteItem;
+import com.cocode.vcode.ide.git.model.RepoStateInfo;
+import com.cocode.vcode.ide.git.model.StashItem;
+import com.cocode.vcode.ide.git.model.TagItem;
+import com.cocode.vcode.ide.utils.DateUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
+
+import org.eclipse.jgit.revwalk.RevCommit;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -53,7 +60,10 @@ public class GitViewModel extends AndroidViewModel {
     private final MutableLiveData<List<BranchItem>> remoteBranches = new MutableLiveData<>();
     private final MutableLiveData<String> currentBranch = new MutableLiveData<>();
     private final MutableLiveData<AheadBehindInfo> aheadBehind = new MutableLiveData<>(null);
-    private final MutableLiveData<List<com.cocode.vcode.ide.git.model.StashItem>> stashes = new MutableLiveData<>();
+    private final MutableLiveData<List<StashItem>> stashes = new MutableLiveData<>();
+    private final MutableLiveData<List<TagItem>> tags = new MutableLiveData<>(Collections.emptyList());
+    private final MutableLiveData<List<RemoteItem>> remotes = new MutableLiveData<>(Collections.emptyList());
+    private final MutableLiveData<RepoStateInfo> repoState = new MutableLiveData<>(RepoStateInfo.SAFE);
 
     // UI state indicators
     private final MutableLiveData<String> logOutput = new MutableLiveData<>("");
@@ -175,20 +185,36 @@ public class GitViewModel extends AndroidViewModel {
                 localBranches.postValue(locals);
                 remoteBranches.postValue(remotes);
 
-                java.util.Collection<org.eclipse.jgit.revwalk.RevCommit> stashCommits = repository.stashList();
-                List<com.cocode.vcode.ide.git.model.StashItem> stashItems = new java.util.ArrayList<>();
+                Collection<RevCommit> stashCommits = repository.stashList();
+                List<StashItem> stashItems = new ArrayList<>();
                 int idx = 0;
                 if (stashCommits != null) {
-                    for (org.eclipse.jgit.revwalk.RevCommit commit : stashCommits) {
-                        stashItems.add(new com.cocode.vcode.ide.git.model.StashItem(
+                    for (RevCommit commit : stashCommits) {
+                        stashItems.add(new StashItem(
                                 idx++,
                                 "stash@{" + (idx - 1) + "}",
                                 commit.getShortMessage(),
-                                com.cocode.vcode.ide.utils.DateUtils.formatDate(commit.getAuthorIdent().getWhen())
+                                DateUtils.formatDate(commit.getAuthorIdent().getWhen())
                         ));
                     }
                 }
                 stashes.postValue(stashItems);
+
+                List<TagItem> tagItems = Collections.emptyList();
+                try {
+                    tagItems = repository.listTags();
+                } catch (Exception ignored) {
+                }
+                tags.postValue(tagItems);
+
+                List<RemoteItem> remoteItems = Collections.emptyList();
+                try {
+                    remoteItems = repository.listRemotes();
+                } catch (Exception ignored) {
+                }
+                this.remotes.postValue(remoteItems);
+
+                repoState.postValue(repository.getRepositoryStateSummary());
 
                 String activeBranchName = null;
                 if (locals != null) {
@@ -396,7 +422,11 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void stashCreate(String message) {
-        runAction(() -> repository.stashCreate(message), SyncMode.OVERWRITE_DIRTY);
+        runAction(() -> repository.stashCreate(message, false), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void stashCreate(String message, boolean includeUntracked) {
+        runAction(() -> repository.stashCreate(message, includeUntracked), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void stashApply(int id) {
@@ -409,6 +439,190 @@ public class GitViewModel extends AndroidViewModel {
 
     public void stashDrop(int id) {
         runAction(() -> repository.stashDrop(id));
+    }
+
+    public void clearStashes() {
+        runAction(repository::clearStashes);
+    }
+
+    public void createBranchFromStash(int stashIndex, @NonNull String branchName) {
+        runAction(() -> repository.createBranchFromStash(stashIndex, branchName), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void createTag(@NonNull String name, @Nullable String targetSha, boolean annotated, @Nullable String message) {
+        runAction(() -> {
+            AuthorInfo author = resolveAuthor();
+            repository.createTag(
+                    name,
+                    targetSha,
+                    annotated,
+                    message,
+                    author != null ? author.getName() : null,
+                    author != null ? author.getEmail() : null
+            );
+        });
+    }
+
+    public void deleteTag(@NonNull String name) {
+        runAction(() -> repository.deleteTag(name));
+    }
+
+    public void checkoutTag(@NonNull String name) {
+        runAction(() -> repository.checkoutTag(name), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void pushTags(@NonNull String remoteName, @Nullable String pat, @Nullable String username, @Nullable Consumer<String> onDone) {
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                isLoading.postValue(true);
+                String summary = repository.pushTags(remoteName, pat, username);
+                refreshAll();
+                if (onDone != null) {
+                    ExecutorProvider.getInstance().runOnMain(() -> onDone.accept(summary));
+                }
+            } catch (Exception e) {
+                postError("Push tags failed: " + e.getMessage());
+            } finally {
+                isLoading.postValue(false);
+            }
+        });
+    }
+
+    public void deleteRemoteTag(@NonNull String remoteName, @NonNull String tagName, @Nullable String pat, @Nullable String username, @Nullable Consumer<String> onDone) {
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                isLoading.postValue(true);
+                String summary = repository.deleteRemoteTag(remoteName, tagName, pat, username);
+                refreshAll();
+                if (onDone != null) {
+                    ExecutorProvider.getInstance().runOnMain(() -> onDone.accept(summary));
+                }
+            } catch (Exception e) {
+                postError("Delete remote tag failed: " + e.getMessage());
+            } finally {
+                isLoading.postValue(false);
+            }
+        });
+    }
+
+    public void addRemote(@NonNull String name, @NonNull String url) {
+        runAction(() -> repository.addRemote(name, url));
+    }
+
+    public void setRemoteUrl(@NonNull String name, @NonNull String url) {
+        runAction(() -> repository.setRemoteUrl(name, url));
+    }
+
+    public void renameRemote(@NonNull String oldName, @NonNull String newName) {
+        runAction(() -> repository.renameRemote(oldName, newName));
+    }
+
+    public void removeRemote(@NonNull String name) {
+        runAction(() -> repository.removeRemote(name));
+    }
+
+    public void fetchAll(@Nullable String pat, @Nullable String username, @Nullable Consumer<String> onDone) {
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                isLoading.postValue(true);
+                String summary = repository.fetchAll(pat, username);
+                refreshAll();
+                if (onDone != null) {
+                    ExecutorProvider.getInstance().runOnMain(() -> onDone.accept(summary));
+                }
+            } catch (Exception e) {
+                postError("Fetch all failed: " + e.getMessage());
+            } finally {
+                isLoading.postValue(false);
+            }
+        });
+    }
+
+    @NonNull
+    public String pullFromRemoteSync(@NonNull String remoteName,
+                                     @Nullable String pat,
+                                     @Nullable String username,
+                                     @Nullable String branch,
+                                     boolean rebase,
+                                     boolean autostash) throws Exception {
+        GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+        try {
+            AuthorInfo author = resolveAuthor();
+            String summary = repository.pullFromRemote(
+                    remoteName,
+                    pat,
+                    username,
+                    branch,
+                    author != null ? author.getName() : null,
+                    author != null ? author.getEmail() : null,
+                    rebase,
+                    autostash
+            );
+            GitWorkspaceSyncHelper.syncAfterGitMutation(repository, resolveProjectDir(), pre, null, true);
+            return summary;
+        } catch (GitRepository.GitConflictException e) {
+            GitWorkspaceSyncHelper.syncAfterGitMutation(repository, resolveProjectDir(), pre, e.getConflictingFiles(), false);
+            throw e;
+        }
+    }
+
+    @NonNull
+    public String syncWithRemoteSync(@NonNull String remoteName,
+                                     @Nullable String pat,
+                                     @Nullable String username,
+                                     @Nullable String branch,
+                                     boolean rebase,
+                                     boolean autostash) throws Exception {
+        GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+        try {
+            AuthorInfo author = resolveAuthor();
+            String summary = repository.syncWithRemote(
+                    remoteName,
+                    pat,
+                    username,
+                    branch,
+                    author != null ? author.getName() : null,
+                    author != null ? author.getEmail() : null,
+                    rebase,
+                    autostash
+            );
+            GitWorkspaceSyncHelper.syncAfterGitMutation(repository, resolveProjectDir(), pre, null, true);
+            return summary;
+        } catch (GitRepository.GitConflictException e) {
+            GitWorkspaceSyncHelper.syncAfterGitMutation(repository, resolveProjectDir(), pre, e.getConflictingFiles(), false);
+            throw e;
+        }
+    }
+
+    public void pushToRemote(@NonNull String remoteName,
+                             @Nullable String pat,
+                             @Nullable String username,
+                             @Nullable String branch,
+                             boolean forceWithLease,
+                             @Nullable Consumer<String> onSuccess,
+                             @Nullable Consumer<Exception> onError) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            isLoading.setValue(true);
+        } else {
+            isLoading.postValue(true);
+        }
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                String summary = repository.pushToRemote(remoteName, pat, username, branch, forceWithLease);
+                refreshAll();
+                if (onSuccess != null) {
+                    ExecutorProvider.getInstance().runOnMain(() -> onSuccess.accept(summary));
+                }
+            } catch (Exception e) {
+                if (onError != null) {
+                    ExecutorProvider.getInstance().runOnMain(() -> onError.accept(e));
+                } else {
+                    postError(e.getMessage());
+                }
+            } finally {
+                isLoading.postValue(false);
+            }
+        });
     }
 
     public void pull(String remoteUrl, String pat, String branch) {
@@ -520,12 +734,59 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void mergeBranch(String branchName) {
+        mergeBranch(branchName, GitRepository.MergeMode.DEFAULT);
+    }
+
+    public void mergeBranch(String branchName, @NonNull GitRepository.MergeMode mode) {
         runAction(() -> {
             AuthorInfo author = resolveAuthor();
             String name = author != null ? author.getName() : null;
             String email = author != null ? author.getEmail() : null;
-            repository.mergeBranch(branchName, name, email);
+            repository.mergeBranch(branchName, mode, name, email);
         }, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void cherryPick(@NonNull String commitSha) {
+        runAction(() -> {
+            AuthorInfo author = resolveAuthor();
+            String name = author != null ? author.getName() : null;
+            String email = author != null ? author.getEmail() : null;
+            repository.cherryPick(commitSha, name, email);
+        }, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void rebase(@NonNull String upstreamRef) {
+        runAction(() -> repository.rebase(upstreamRef), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void rebaseContinue() {
+        runAction(() -> {
+            AuthorInfo author = resolveAuthor();
+            repository.rebaseContinue(
+                    author != null ? author.getName() : null,
+                    author != null ? author.getEmail() : null
+            );
+        }, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void rebaseSkip() {
+        runAction(repository::rebaseSkip, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void rebaseAbort() {
+        runAction(repository::rebaseAbort, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void checkoutCommitDetached(@NonNull String commitSha) {
+        runAction(() -> repository.checkoutCommitDetached(commitSha), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void abortConflictState() {
+        runAction(repository::abortConflictState, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void removeStaleIndexLock() {
+        runAction(repository::removeStaleIndexLock);
     }
 
     public void renameBranch(String oldName, String newName) {
@@ -701,6 +962,18 @@ public class GitViewModel extends AndroidViewModel {
 
     public LiveData<AheadBehindInfo> getAheadBehind() {
         return aheadBehind;
+    }
+
+    public LiveData<List<TagItem>> getTags() {
+        return tags;
+    }
+
+    public LiveData<List<RemoteItem>> getRemotes() {
+        return remotes;
+    }
+
+    public LiveData<RepoStateInfo> getRepoState() {
+        return repoState;
     }
 
     public LiveData<String> getLogOutput() {

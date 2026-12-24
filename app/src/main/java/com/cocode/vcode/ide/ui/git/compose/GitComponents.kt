@@ -235,6 +235,179 @@ fun GitSectionCard(
 }
 
 /**
+ * Persistent top banner shown during active rebase/merge/cherry-pick/revert states,
+ * detached HEAD, or stale `.git/index.lock` detection.
+ */
+@Composable
+fun GitRepoStateBanner(
+    state: com.cocode.vcode.ide.git.model.RepoStateInfo,
+    onContinueRebase: () -> Unit,
+    onSkipRebase: () -> Unit,
+    onAbortState: () -> Unit,
+    onOpenConflicts: () -> Unit,
+    onCreateBranch: () -> Unit,
+    onUnlockIndex: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (state.state != com.cocode.vcode.ide.git.model.RepoStateInfo.RepoState.SAFE) {
+            val labelRes = when (state.state) {
+                com.cocode.vcode.ide.git.model.RepoStateInfo.RepoState.REBASING -> R.string.vcode_git_state_rebasing
+                com.cocode.vcode.ide.git.model.RepoStateInfo.RepoState.MERGING -> R.string.vcode_git_state_merging
+                com.cocode.vcode.ide.git.model.RepoStateInfo.RepoState.CHERRY_PICKING -> R.string.vcode_git_state_cherry_picking
+                com.cocode.vcode.ide.git.model.RepoStateInfo.RepoState.REVERTING -> R.string.vcode_git_state_reverting
+                else -> R.string.vcode_git_state_bisecting
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CardShape,
+                color = colors.accentWarning.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, colors.accentWarning.copy(alpha = 0.45f)),
+                tonalElevation = 0.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(id = EditorUiR.drawable.ic_triangle_exclamation),
+                            contentDescription = null,
+                            tint = colors.accentWarning,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(labelRes),
+                            style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (state.state == com.cocode.vcode.ide.git.model.RepoStateInfo.RepoState.REBASING) {
+                            GitHeaderTextAction(
+                                text = stringResource(R.string.vcode_git_state_continue),
+                                onClick = onContinueRebase,
+                                contentColor = colors.accentPrimary
+                            )
+                            GitHeaderTextAction(
+                                text = stringResource(R.string.vcode_git_state_skip),
+                                onClick = onSkipRebase,
+                                contentColor = colors.textPrimary
+                            )
+                            GitHeaderTextAction(
+                                text = stringResource(R.string.vcode_git_state_abort),
+                                onClick = onAbortState,
+                                contentColor = colors.accentError
+                            )
+                        } else {
+                            GitHeaderTextAction(
+                                text = stringResource(R.string.vcode_git_state_conflicts),
+                                onClick = onOpenConflicts,
+                                contentColor = colors.accentPrimary
+                            )
+                            GitHeaderTextAction(
+                                text = stringResource(R.string.vcode_git_state_abort),
+                                onClick = onAbortState,
+                                contentColor = colors.accentError
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (state.isDetachedHead) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CardShape,
+                color = colors.bgCard,
+                border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.4f)),
+                tonalElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_code_branch),
+                        contentDescription = null,
+                        tint = colors.accentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.vcode_git_state_detached_head, state.headShortSha),
+                        style = typography.codeSmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GitHeaderTextAction(
+                        text = stringResource(R.string.vcode_git_state_create_branch),
+                        onClick = onCreateBranch,
+                        contentColor = colors.accentPrimary
+                    )
+                }
+            }
+        }
+
+        if (state.hasIndexLock()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CardShape,
+                color = colors.accentError.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, colors.accentError.copy(alpha = 0.4f)),
+                tonalElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(id = EditorUiR.drawable.ic_triangle_exclamation),
+                        contentDescription = null,
+                        tint = colors.accentError,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.vcode_git_index_lock_warning),
+                        style = typography.description.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GitHeaderTextAction(
+                        text = stringResource(R.string.vcode_git_index_lock_unlock),
+                        onClick = onUnlockIndex,
+                        contentColor = colors.accentError
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * Compact header text action (`40dp` touch height, tight horizontal padding) so labels like
  * "Stage All" stay flush with the card edge and leave room for "Untracked Files" on 360dp phones.
  */

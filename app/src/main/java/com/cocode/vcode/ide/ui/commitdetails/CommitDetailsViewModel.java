@@ -165,6 +165,54 @@ public class CommitDetailsViewModel extends AndroidViewModel {
         });
     }
 
+    public void cherryPick() {
+        String sha = commitSha.getValue();
+        if (sha == null) return;
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                Context ctx = getApplication();
+                String resolvedName;
+                String resolvedEmail;
+                if (credentialStore.hasCredentials(ctx)) {
+                    resolvedName = credentialStore.getUsername(ctx);
+                    if (resolvedName == null || resolvedName.trim().isEmpty()) {
+                        resolvedName = "GitHub User";
+                    }
+                    resolvedEmail = resolvedName.toLowerCase().replaceAll("\\s+", "") + "@users.noreply.github.com";
+                } else {
+                    resolvedName = credentialStore.getLocalAuthorName(ctx);
+                    resolvedEmail = credentialStore.getLocalAuthorEmail(ctx);
+                }
+                if (resolvedName == null || resolvedName.trim().isEmpty()
+                        || resolvedEmail == null || resolvedEmail.trim().isEmpty()) {
+                    errorMessage.postValue(ctx.getString(R.string.vcode_git_author_required_error));
+                    return;
+                }
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+                repository.cherryPick(sha, resolvedName, resolvedEmail);
+                GitWorkspaceSyncHelper.syncAfterGitMutation(repository, projectDir, pre, null, true);
+                actionCompleted.postValue(true);
+            } catch (Exception e) {
+                errorMessage.postValue("Cherry-pick failed: " + e.getMessage());
+            }
+        });
+    }
+
+    public void checkoutDetached() {
+        String sha = commitSha.getValue();
+        if (sha == null) return;
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+                repository.checkoutCommitDetached(sha);
+                GitWorkspaceSyncHelper.syncAfterGitMutation(repository, projectDir, pre, null, true);
+                actionCompleted.postValue(true);
+            } catch (Exception e) {
+                errorMessage.postValue("Checkout failed: " + e.getMessage());
+            }
+        });
+    }
+
     public GitRepository getRepository() {
         return repository;
     }

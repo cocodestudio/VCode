@@ -243,6 +243,34 @@ public class DiffViewerViewModel extends AndroidViewModel {
         });
     }
 
+    public void loadStashDiff(String projectPath, int stashIndex) {
+        if (projectPath == null || stashIndex < 0) {
+            errorMessage.setValue(getApplication().getString(R.string.vcode_failed_to_load_diff));
+            return;
+        }
+
+        isLoading.setValue(true);
+        errorMessage.setValue(null);
+
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                repository.openRepository(new File(projectPath));
+                String diff = repository.getStashDiff(stashIndex);
+                DiffRenderData renderData = parseUnifiedDiff(diff);
+                diffRenderData.postValue(renderData);
+                isBinaryFile.postValue(renderData.isBinary);
+                isTruncated.postValue(renderData.isTruncated);
+                addedLineCount.postValue(renderData.additions);
+                deletedLineCount.postValue(renderData.deletions);
+                diffContent.postValue(diff);
+                isLoading.postValue(false);
+            } catch (Exception e) {
+                errorMessage.postValue(getApplication().getString(R.string.vcode_failed_to_load_diff));
+                isLoading.postValue(false);
+            }
+        });
+    }
+
     /**
      * Parses raw unified diff output and calculates word-level highlight ranges for modified
      * deleted/added line pairs while bypassing LCS cleanly on oversized/minified lines.

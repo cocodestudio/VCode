@@ -57,16 +57,19 @@ import com.cocode.vcode.ide.ui.base.BaseActivity
 import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.GitErrorDialog
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
+import com.cocode.vcode.ide.git.model.RepoStateInfo
 import com.cocode.vcode.ide.ui.git.compose.GitBranchScreen
 import com.cocode.vcode.ide.ui.git.compose.GitChangesScreen
 import com.cocode.vcode.ide.ui.git.compose.GitConflictBanner
 import com.cocode.vcode.ide.ui.git.compose.GitHistoryScreen
 import com.cocode.vcode.ide.ui.git.compose.GitRemoteScreen
+import com.cocode.vcode.ide.ui.git.compose.GitRepoStateBanner
 import com.cocode.vcode.ide.ui.git.compose.GitStashScreen
 import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
 import com.cocode.vcode.ide.ui.git.compose.observeAsComposeState
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet
+import com.cocode.vcode.ide.ui.sheets.git.NewBranchBottomSheet
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -223,6 +226,7 @@ private fun GitWorkspaceRoot(
     val stagedFiles by viewModel.stagedFiles.observeAsComposeState(emptyList())
     val unstagedFiles by viewModel.unstagedFiles.observeAsComposeState(emptyList())
     val stashes by viewModel.stashes.observeAsComposeState(emptyList())
+    val repoState by viewModel.repoState.observeAsComposeState(RepoStateInfo.SAFE)
     val requestedTab by pendingTabSelection.collectAsState()
 
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { TAB_COUNT })
@@ -349,7 +353,53 @@ private fun GitWorkspaceRoot(
             return@Column
         }
 
-        if (conflictPaths.isNotEmpty()) {
+        if (repoState.state != RepoStateInfo.RepoState.SAFE || repoState.isDetachedHead || repoState.hasIndexLock()) {
+            GitRepoStateBanner(
+                state = repoState,
+                onContinueRebase = { viewModel.rebaseContinue() },
+                onSkipRebase = { viewModel.rebaseSkip() },
+                onAbortState = {
+                    if (repoState.state == RepoStateInfo.RepoState.REBASING) {
+                        viewModel.rebaseAbort()
+                    } else {
+                        viewModel.abortConflictState()
+                    }
+                },
+                onOpenConflicts = {
+                    if (conflictPaths.isNotEmpty() && viewModel.repository != null) {
+                        GitConflictBottomSheet.show(
+                            fragmentManager,
+                            viewModel.repository,
+                            ArrayList(conflictPaths)
+                        ) { viewModel.refreshAll() }
+                    } else {
+                        scope.launch { pagerState.animateScrollToPage(TAB_CHANGES) }
+                    }
+                },
+                onCreateBranch = {
+                    NewBranchBottomSheet().show(fragmentManager, "new_branch_detached")
+                },
+                onUnlockIndex = {
+                    val config = ConfirmDialogConfig(
+                        "unlock_index_lock_confirm",
+                        fragmentManager.fragments.firstOrNull()?.context?.getString(R.string.vcode_git_index_lock_warning)
+                            ?: "Stale .git/index.lock detected",
+                        fragmentManager.fragments.firstOrNull()?.context?.getString(R.string.vcode_git_index_lock_confirm_desc)
+                            ?: "Delete .git/index.lock? Only do this if no other Git process is running.",
+                        fragmentManager.fragments.firstOrNull()?.context?.getString(R.string.vcode_git_index_lock_unlock)
+                            ?: "Unlock",
+                        fragmentManager.fragments.firstOrNull()?.context?.getString(EditorUiR.string.vcode_action_cancel)
+                            ?: "Cancel",
+                        true,
+                        EditorUiR.drawable.ic_triangle_exclamation
+                    )
+                    UnifiedConfirmDialog.newInstance(config)
+                        .setOnConfirmListener { viewModel.removeStaleIndexLock() }
+                        .show(fragmentManager, "UnifiedConfirmDialog")
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+        } else if (conflictPaths.isNotEmpty()) {
             GitConflictBanner(
                 conflictCount = conflictPaths.size,
                 onResolveClick = {

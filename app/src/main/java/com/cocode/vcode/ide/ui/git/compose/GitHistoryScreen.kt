@@ -53,7 +53,9 @@ import androidx.fragment.app.FragmentManager
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.git.model.CommitItem
 import com.cocode.vcode.ide.ui.commitdetails.CommitDetailsActivity
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.ResetCommitDialog
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.git.GitViewModel
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
@@ -107,6 +109,20 @@ fun GitHistoryScreen(
         val shortLabel = item.shortSha.orEmpty().ifEmpty { item.sha.orEmpty().take(7) }
         val items = listOf(
             ActionItem(
+                "cherry_pick",
+                context.getString(R.string.vcode_git_action_cherry_pick),
+                null,
+                R.drawable.ic_code_merge,
+                IconTintMode.DEFAULT
+            ),
+            ActionItem(
+                "checkout_detached",
+                context.getString(R.string.vcode_git_action_checkout_detached),
+                null,
+                R.drawable.ic_code_branch,
+                IconTintMode.DEFAULT
+            ),
+            ActionItem(
                 "revert",
                 context.getString(R.string.vcode_git_action_revert),
                 null,
@@ -138,6 +154,21 @@ fun GitHistoryScreen(
         UnifiedOptionsBottomSheet.newInstance(config)
             .setOnOptionSelectedListener { id ->
                 when (id) {
+                    "cherry_pick" -> viewModel.cherryPick(item.sha)
+                    "checkout_detached" -> {
+                        val confirm = ConfirmDialogConfig(
+                            "checkout_detached_confirm",
+                            context.getString(R.string.vcode_git_action_checkout_detached),
+                            context.getString(R.string.vcode_git_checkout_detached_confirm_desc, shortLabel),
+                            context.getString(R.string.vcode_checkout_branch),
+                            context.getString(EditorUiR.string.vcode_action_cancel),
+                            false,
+                            R.drawable.ic_code_branch
+                        )
+                        UnifiedConfirmDialog.newInstance(confirm)
+                            .setOnConfirmListener { viewModel.checkoutCommitDetached(item.sha) }
+                            .show(fragmentManager, "UnifiedConfirmDialog")
+                    }
                     "revert" -> viewModel.revertCommit(item.sha)
                     "reset" -> ResetCommitDialog.newInstance(item)
                         .show(fragmentManager, "ResetCommitDialog")

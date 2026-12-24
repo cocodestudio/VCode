@@ -591,13 +591,18 @@ final class GitBranchMergeService {
     }
 
     void stashCreate(@Nullable String message) throws Exception {
+        stashCreate(message, false);
+    }
+
+    void stashCreate(@Nullable String message, boolean includeUntracked) throws Exception {
         File workTree = handle.resolveWorkTree();
         handle.pauseWatcher(workTree);
         try {
             handle.acquireWrite();
             try {
                 handle.checkClosed();
-                StashCreateCommand cmd = handle.getGit().stashCreate();
+                StashCreateCommand cmd = handle.getGit().stashCreate()
+                        .setIncludeUntracked(includeUntracked);
                 if (message != null && !message.trim().isEmpty()) {
                     cmd.setWorkingDirectoryMessage(message.trim());
                 }
@@ -605,6 +610,50 @@ final class GitBranchMergeService {
             } finally {
                 handle.releaseWrite();
             }
+        } finally {
+            handle.resumeWatcherSuppressingFlush(workTree);
+        }
+    }
+
+    void clearStashes() throws Exception {
+        handle.acquireWrite();
+        try {
+            handle.checkClosed();
+            handle.getGit().stashDrop().setAll(true).call();
+        } finally {
+            handle.releaseWrite();
+        }
+    }
+
+    void createBranchFromStash(int stashId, @NonNull String branchName) throws Exception {
+        String cleanBranch = branchName.trim();
+        if (cleanBranch.isEmpty() || !Repository.isValidRefName("refs/heads/" + cleanBranch)) {
+            throw new IllegalArgumentException("Invalid branch name: " + branchName);
+        }
+        File workTree = handle.resolveWorkTree();
+        handle.pauseWatcher(workTree);
+        try {
+            handle.acquireWrite();
+            try {
+                handle.checkClosed();
+                Git git = handle.getGit();
+                Repository repo = git.getRepository();
+                ObjectId parentId = repo.resolve("stash@{" + stashId + "}^1");
+                if (parentId == null) {
+                    throw new IllegalArgumentException("Stash entry not found: stash@{" + stashId + "}");
+                }
+                git.checkout()
+                        .setCreateBranch(true)
+                        .setName(cleanBranch)
+                        .setStartPoint(parentId.getName())
+                        .call();
+                applyStashOrThrowConflict(stashId, "Conflicts detected while applying stash to branch '" + cleanBranch + "'");
+            } catch (CheckoutConflictException e) {
+                throw toCheckoutConflict(e);
+            } finally {
+                handle.releaseWrite();
+            }
+            handle.notifyPostCheckout(cleanBranch);
         } finally {
             handle.resumeWatcherSuppressingFlush(workTree);
         }
