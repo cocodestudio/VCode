@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +83,26 @@ fun GitBranchScreen(
     val currentBranch by viewModel.currentBranch.observeAsComposeState("")
     val localBranches by viewModel.localBranches.observeAsComposeState(emptyList())
     val remoteBranches by viewModel.remoteBranches.observeAsComposeState(emptyList())
+    val unmergedBranch by viewModel.branchNotMergedEvent.observeAsComposeState(null)
+
+    LaunchedEffect(unmergedBranch) {
+        val branchName = unmergedBranch
+        if (!branchName.isNullOrBlank()) {
+            viewModel.clearBranchNotMergedEvent()
+            val config = ConfirmDialogConfig(
+                "force_delete_branch_confirm",
+                context.getString(R.string.vcode_git_branch_unmerged_title),
+                context.getString(R.string.vcode_git_branch_unmerged_desc, branchName),
+                context.getString(R.string.vcode_git_force_delete_btn),
+                context.getString(EditorUiR.string.vcode_action_cancel),
+                true,
+                EditorUiR.drawable.ic_triangle_exclamation
+            )
+            UnifiedConfirmDialog.newInstance(config)
+                .setOnConfirmListener { viewModel.deleteBranch(branchName, true) }
+                .show(fragmentManager, "UnifiedConfirmDialog")
+        }
+    }
 
     var isLocalExpanded by rememberSaveable { mutableStateOf(true) }
     var isRemoteExpanded by rememberSaveable { mutableStateOf(false) }

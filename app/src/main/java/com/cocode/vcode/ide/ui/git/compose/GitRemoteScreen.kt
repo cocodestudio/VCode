@@ -224,11 +224,11 @@ fun GitRemoteScreen(
         )
         UnifiedConfirmDialog.newInstance(config)
             .setOnConfirmListener {
-                runCatching {
-                    credentialStore.clearCredentials(context)
+                val disconnected = GitHubAuthSessionManager.disconnect(context)
+                if (disconnected) {
                     Toast.makeText(context, R.string.vcode_github_disconnected, Toast.LENGTH_SHORT).show()
                     refreshAuthState()
-                }.onFailure {
+                } else {
                     Toast.makeText(context, R.string.vcode_github_disconnect_failed, Toast.LENGTH_SHORT).show()
                 }
             }

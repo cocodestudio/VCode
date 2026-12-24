@@ -108,6 +108,43 @@ final class GitCommitHistoryService {
         }
     }
 
+    @NonNull
+    GitRepository.CommitPage getCommitHistoryPage(int limit, int skip) throws Exception {
+        int safeLimit = Math.max(1, limit);
+        int safeSkip = Math.max(0, skip);
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null) {
+                return new GitRepository.CommitPage(new ArrayList<>(), false);
+            }
+            List<CommitItem> items = new ArrayList<>(safeLimit);
+            boolean hasMore = false;
+            try {
+                // Fetch one extra commit to detect pagination accurately without running a second log walk.
+                LogCommand logCmd = git.log().setSkip(safeSkip).setMaxCount(safeLimit + 1);
+                for (RevCommit commit : logCmd.call()) {
+                    if (items.size() == safeLimit) {
+                        hasMore = true;
+                        break;
+                    }
+                    items.add(new CommitItem(
+                            commit.getName(),
+                            commit.abbreviate(7).name(),
+                            commit.getFullMessage(),
+                            commit.getAuthorIdent().getName(),
+                            DateUtils.formatDate(commit.getAuthorIdent().getWhen())
+                    ));
+                }
+            } catch (NoHeadException e) {
+                // Freshly initialized repositories have 0 commits.
+            }
+            return new GitRepository.CommitPage(items, hasMore);
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
     List<GitFileItem> getFilesInCommit(String commitSha) throws Exception {
         handle.acquireRead();
         try {

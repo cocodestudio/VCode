@@ -205,7 +205,14 @@ fun GitChangesScreen(
                             else viewModel.stageFile(item.path)
                         },
                         onDiscardFile = confirmDiscardFile,
-                        onStageAll = { viewModel.stageAll() },
+                        onStageAll = {
+                            val paths = trackedChanges.mapNotNull { it.path }.filter { it.isNotEmpty() }
+                            if (paths.isNotEmpty()) viewModel.stageFiles(paths)
+                        },
+                        onStageAllUntracked = {
+                            val paths = untrackedFiles.mapNotNull { it.path }.filter { it.isNotEmpty() }
+                            if (paths.isNotEmpty()) viewModel.stageFiles(paths)
+                        },
                         onUnstageAll = { viewModel.unstageAll() },
                         onDiscardAll = confirmDiscardAll,
                         onResolveConflicts = openConflictSheet
@@ -258,7 +265,14 @@ fun GitChangesScreen(
                             else viewModel.stageFile(item.path)
                         },
                         onDiscardFile = confirmDiscardFile,
-                        onStageAll = { viewModel.stageAll() },
+                        onStageAll = {
+                            val paths = trackedChanges.mapNotNull { it.path }.filter { it.isNotEmpty() }
+                            if (paths.isNotEmpty()) viewModel.stageFiles(paths)
+                        },
+                        onStageAllUntracked = {
+                            val paths = untrackedFiles.mapNotNull { it.path }.filter { it.isNotEmpty() }
+                            if (paths.isNotEmpty()) viewModel.stageFiles(paths)
+                        },
                         onUnstageAll = { viewModel.unstageAll() },
                         onDiscardAll = confirmDiscardAll,
                         onResolveConflicts = openConflictSheet
@@ -305,6 +319,7 @@ private fun ChangesFileList(
     onStageToggle: (GitFileItem) -> Unit,
     onDiscardFile: (GitFileItem) -> Unit,
     onStageAll: () -> Unit,
+    onStageAllUntracked: () -> Unit,
     onUnstageAll: () -> Unit,
     onDiscardAll: () -> Unit,
     onResolveConflicts: () -> Unit
@@ -457,7 +472,7 @@ private fun ChangesFileList(
                     headerActions = {
                         GitHeaderTextAction(
                             text = stringResource(R.string.vcode_btn_stage_all),
-                            onClick = onStageAll
+                            onClick = onStageAllUntracked
                         )
                     }
                 ) {

@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -33,14 +34,16 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  */
 final class GitRepoHandle {
 
+    static final String DEFAULT_BRANCH = "main";
     private static final String DEFAULT_GITIGNORE =
             "node_modules/\n.DS_Store\n*.log\ndist/\nbuild/\n.env\n.env.local\n*.class\n*.jar\n.vcode/";
 
     private final ReentrantReadWriteLock repoLock = new ReentrantReadWriteLock();
+    private final ReentrantLock networkLock = new ReentrantLock();
     private final List<GitEventListener> eventListeners = new CopyOnWriteArrayList<>();
 
     private Git git;
-    private String configuredDefaultBranch = "main";
+    private String configuredDefaultBranch = DEFAULT_BRANCH;
     private File repoDir;
     private volatile boolean closed = false;
 
@@ -58,6 +61,14 @@ final class GitRepoHandle {
 
     void releaseWrite() {
         repoLock.writeLock().unlock();
+    }
+
+    void acquireNetwork() {
+        networkLock.lock();
+    }
+
+    void releaseNetwork() {
+        networkLock.unlock();
     }
 
     @Nullable

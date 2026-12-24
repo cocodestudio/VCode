@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
@@ -107,6 +108,12 @@ public class CommitDetailsViewModel extends AndroidViewModel {
                     // Priority 2: Locally configured author metadata
                     resolvedName = credentialStore.getLocalAuthorName(ctx);
                     resolvedEmail = credentialStore.getLocalAuthorEmail(ctx);
+                }
+
+                if (resolvedName == null || resolvedName.trim().isEmpty()
+                        || resolvedEmail == null || resolvedEmail.trim().isEmpty()) {
+                    errorMessage.postValue(ctx.getString(R.string.vcode_git_author_required_error));
+                    return;
                 }
 
                 GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);

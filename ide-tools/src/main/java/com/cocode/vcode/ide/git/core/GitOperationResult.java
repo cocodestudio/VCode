@@ -23,12 +23,20 @@ public class GitOperationResult {
         return new GitOperationResult(Status.ERROR, message);
     }
 
+    public static GitOperationResult cancelled(String message) {
+        return new GitOperationResult(Status.CANCELLED, message);
+    }
+
     public boolean isSuccess() {
         return status == Status.SUCCESS;
     }
 
     public boolean isError() {
         return status == Status.ERROR;
+    }
+
+    public boolean isCancelled() {
+        return status == Status.CANCELLED;
     }
 
     public Status getStatus() {
@@ -45,5 +53,5 @@ public class GitOperationResult {
         return "GitOperationResult{" + status + ", " + message + "}";
     }
 
-    public enum Status {SUCCESS, ERROR, CONFLICT}
+    public enum Status {SUCCESS, ERROR, CONFLICT, CANCELLED}
 }

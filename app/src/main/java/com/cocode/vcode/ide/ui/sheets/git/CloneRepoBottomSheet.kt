@@ -65,7 +65,6 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentManager
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
-import com.cocode.vcode.ide.git.core.GitCredentialStore
 import com.cocode.vcode.ide.git.service.GitCloneService
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
@@ -173,6 +172,7 @@ class CloneRepoBottomSheet : BaseBottomSheetDialogFragment() {
                         cloneError = cloneError,
                         onClearCloneError = { cloneError = null },
                         onStartClone = { url, name -> startCloneWorkflow(url, name) },
+                        onCancelClone = { cancelActiveClone() },
                         onDismiss = { dismiss() }
                     )
                 }
@@ -234,15 +234,6 @@ class CloneRepoBottomSheet : BaseBottomSheetDialogFragment() {
         }
 
         val appContext = requireContext().applicationContext
-        val store = GitCredentialStore()
-        val gitUser = store.getUsername(appContext)
-        val gitToken = try {
-            store.getToken(appContext)
-        } catch (_: Exception) {
-            cloneError = getString(R.string.vcode_github_auth_token_not_found)
-            return
-        }
-
         cloneError = null
         cloneProjectName = projectName
         progressTask = getString(R.string.vcode_cloning_repository)
@@ -263,11 +254,20 @@ class CloneRepoBottomSheet : BaseBottomSheetDialogFragment() {
             putExtra(GitCloneService.EXTRA_REPO_URL, repoUrl)
             putExtra(GitCloneService.EXTRA_PROJECT_NAME, projectName)
             putExtra(GitCloneService.EXTRA_TARGET_DIR, targetProjectDirectory.absolutePath)
-            putExtra(GitCloneService.EXTRA_GIT_USER, gitUser)
-            putExtra(GitCloneService.EXTRA_GIT_TOKEN, gitToken)
+            putExtra(GitCloneService.EXTRA_USE_STORED_AUTH, true)
             putExtra(GitCloneService.EXTRA_PROJECT_ID, projectId)
         }
         ContextCompat.startForegroundService(appContext, serviceIntent)
+    }
+
+    private fun cancelActiveClone() {
+        val appContext = context?.applicationContext ?: return
+        GitCloneService.requestCancel()
+        val cancelIntent = Intent(appContext, GitCloneService::class.java).apply {
+            action = GitCloneService.ACTION_CANCEL_CLONE
+        }
+        appContext.startService(cancelIntent)
+        isCancelable = true
     }
 
     private fun notifyFailure(traceMessage: String) {
@@ -312,6 +312,7 @@ private fun CloneRepoSheetContent(
     cloneError: String?,
     onClearCloneError: () -> Unit,
     onStartClone: (repoUrl: String, projectName: String) -> Unit,
+    onCancelClone: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -623,6 +624,12 @@ private fun CloneRepoSheetContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.End
                     ) {
+                        VCodeTextButton(
+                            text = stringResource(R.string.vcode_customize_symbols_cancel),
+                            onClick = onCancelClone,
+                            contentColor = colors.accentError
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         VCodeTextButton(
                             text = stringResource(R.string.vcode_run_in_background_btn),
                             onClick = onDismiss

@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Facade for JGit repository operations, delegating to focused Git services
@@ -102,18 +103,48 @@ public class GitRepository {
         public List<String> getConflictingFiles() { return conflictingFiles; }
     }
 
+    public static final class CommitPage {
+        private final List<CommitItem> commits;
+        private final boolean hasMore;
+
+        public CommitPage(@NonNull List<CommitItem> commits, boolean hasMore) {
+            this.commits = Collections.unmodifiableList(new ArrayList<>(commits));
+            this.hasMore = hasMore;
+        }
+
+        @NonNull public List<CommitItem> getCommits() { return commits; }
+        public boolean hasMore() { return hasMore; }
+    }
+
+    public static class GitBranchNotMergedException extends Exception {
+        private final String branchName;
+
+        public GitBranchNotMergedException(@NonNull String branchName) {
+            super("Branch '" + branchName + "' is not fully merged.");
+            this.branchName = branchName;
+        }
+
+        @NonNull public String getBranchName() { return branchName; }
+    }
+
     public static class GitPreCommitVetoException extends Exception {
         public GitPreCommitVetoException(String message) { super(message); }
     }
 
     public static GitOperationResult cloneRepo(File filesDir, String url, File targetDir,
                                                String username, String token, CloneProgressCallback callback) {
-        return GitBranchMergeService.cloneRepo(filesDir, url, targetDir, username, token, callback);
+        return GitBranchMergeService.cloneRepo(filesDir, url, targetDir, username, token, callback, null);
+    }
+
+    public static GitOperationResult cloneRepo(File filesDir, String url, File targetDir,
+                                               String username, String token, CloneProgressCallback callback,
+                                               @Nullable BooleanSupplier isCancelled) {
+        return GitBranchMergeService.cloneRepo(filesDir, url, targetDir, username, token, callback, isCancelled);
     }
 
     public static GitOperationResult cloneRepo(String url, File targetDir, String username, String token,
                                                CloneProgressCallback callback) {
-        return GitBranchMergeService.cloneRepo(StoragePaths.Global.get().filesDir(), url, targetDir, username, token, callback);
+        return GitBranchMergeService.cloneRepo(StoragePaths.Global.get().filesDir(), url, targetDir, username, token, callback, null);
     }
 
     public boolean isClosed() { return handle.isClosed(); }
@@ -125,7 +156,7 @@ public class GitRepository {
     public File getRepoDir() { return handle.getRepoDir(); }
     public void setRepoDir(File repoDir) { handle.setRepoDir(repoDir); }
     public boolean isGitRepo() { return handle.isGitRepo(); }
-    public GitOperationResult init() { return handle.init("master"); }
+    public GitOperationResult init() { return handle.init(GitRepoHandle.DEFAULT_BRANCH); }
     public GitOperationResult init(String defaultBranch) { return handle.init(defaultBranch); }
     public GitOperationResult open() { return handle.open(); }
     public void close() { handle.close(); }
@@ -134,6 +165,7 @@ public class GitRepository {
     public List<GitFileItem> getUnstagedFiles() throws Exception { return statusService.getUnstagedFiles(); }
     @Nullable public Status getStatus() throws Exception { return statusService.getStatus(); }
     public void stageFile(String path) throws Exception { statusService.stageFile(path); }
+    public void stageFiles(@NonNull List<String> paths) throws Exception { statusService.stageFiles(paths); }
     public void unstageFile(String path) throws Exception { statusService.unstageFile(path); }
     public void stageAll() throws Exception { statusService.stageAll(); }
     public void unstageAll() throws Exception { statusService.unstageAll(); }
@@ -161,6 +193,7 @@ public class GitRepository {
     public void amendCommit(String message, String authorName, String authorEmail) throws Exception { commitService.amendCommit(message, authorName, authorEmail); }
     public List<CommitItem> getCommitHistory() throws Exception { return commitService.getCommitHistory(0); }
     public List<CommitItem> getCommitHistory(int limit) throws Exception { return commitService.getCommitHistory(limit); }
+    @NonNull public CommitPage getCommitHistoryPage(int limit, int skip) throws Exception { return commitService.getCommitHistoryPage(limit, skip); }
     public List<CommitInfo> getCommitLog(int maxCount, int skip) { return commitService.getCommitLog(maxCount, skip); }
     public String getCurrentBranchName() { return commitService.getCurrentBranchName(); }
     public String getRemoteUrl() { return commitService.getRemoteUrl(); }
@@ -172,7 +205,8 @@ public class GitRepository {
     public void checkoutBranch(String name) throws Exception { branchService.checkoutBranch(name); }
     public void checkoutRemoteBranchAsLocal(String remoteName) throws Exception { branchService.checkoutRemoteBranchAsLocal(remoteName); }
     public void createBranch(String name, String from) throws Exception { branchService.createBranch(name, from); }
-    public void deleteBranch(String name) throws Exception { branchService.deleteBranch(name); }
+    public void deleteBranch(String name) throws Exception { branchService.deleteBranch(name, false); }
+    public void deleteBranch(String name, boolean force) throws Exception { branchService.deleteBranch(name, force); }
     public void revertCommit(String commitSha, String authorName, String authorEmail) throws Exception { branchService.revertCommit(commitSha, authorName, authorEmail); }
     public void mergeBranch(String branchName) throws Exception { branchService.mergeBranch(branchName, null, null); }
     public void mergeBranch(String branchName, String authorName, String authorEmail) throws Exception { branchService.mergeBranch(branchName, authorName, authorEmail); }

@@ -5,15 +5,15 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="vcode_git_remote_credentials.xml"/>
+        <exclude domain="sharedpref" path="vcode_git_credentials.xml"/>
+        <exclude domain="sharedpref" path="vcode_secret_store.xml"/>
+        <exclude domain="sharedpref" path="vcode_github_pending_auth.xml"/>
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="vcode_git_remote_credentials.xml"/>
+        <exclude domain="sharedpref" path="vcode_git_credentials.xml"/>
+        <exclude domain="sharedpref" path="vcode_secret_store.xml"/>
+        <exclude domain="sharedpref" path="vcode_github_pending_auth.xml"/>
     </device-transfer>
-    -->
 </data-extraction-rules>

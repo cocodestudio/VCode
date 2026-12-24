@@ -16,6 +16,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.events.GitEvent;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.platform.IdeLogger;
+import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -27,6 +28,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Foreground service for running background Git clone operations with notification progress updates.
@@ -34,15 +36,16 @@ import java.nio.charset.StandardCharsets;
 public class GitCloneService extends Service {
 
     public static final String ACTION_START_CLONE = "com.cocode.vcode.ide.action.START_CLONE";
+    public static final String ACTION_CANCEL_CLONE = "com.cocode.vcode.ide.action.CANCEL_CLONE";
     public static final String EXTRA_REPO_URL = "extra_repo_url";
     public static final String EXTRA_PROJECT_NAME = "extra_project_name";
     public static final String EXTRA_TARGET_DIR = "extra_target_dir";
-    public static final String EXTRA_GIT_USER = "extra_git_user";
-    public static final String EXTRA_GIT_TOKEN = "extra_git_token";
+    public static final String EXTRA_USE_STORED_AUTH = "extra_use_stored_auth";
     public static final String EXTRA_PROJECT_ID = "extra_project_id";
 
     private static final String CHANNEL_ID = "git_clone_channel";
     private static final int NOTIFICATION_ID = 1001;
+    private static final AtomicBoolean sCloneCancelled = new AtomicBoolean(false);
     private static java.lang.ref.WeakReference<CloneListener> sListenerRef;
     private static volatile boolean sIsCloning;
     private static volatile String sActiveProjectName = "";
@@ -121,19 +124,31 @@ public class GitCloneService extends Service {
         createNotificationChannel();
     }
 
+    public static void requestCancel() {
+        sCloneCancelled.set(true);
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_CANCEL_CLONE.equals(intent.getAction())) {
+            requestCancel();
+            if (notificationBuilder != null) {
+                notificationBuilder.setContentText(getString(R.string.vcode_customize_symbols_cancel));
+                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+            }
+            return START_NOT_STICKY;
+        }
         if (intent != null && ACTION_START_CLONE.equals(intent.getAction())) {
             String repoUrl = intent.getStringExtra(EXTRA_REPO_URL);
             String projectName = intent.getStringExtra(EXTRA_PROJECT_NAME);
             String targetDir = intent.getStringExtra(EXTRA_TARGET_DIR);
-            String gitUser = intent.getStringExtra(EXTRA_GIT_USER);
-            String gitToken = intent.getStringExtra(EXTRA_GIT_TOKEN);
+            boolean useStoredAuth = intent.getBooleanExtra(EXTRA_USE_STORED_AUTH, true);
             String projectId = intent.getStringExtra(EXTRA_PROJECT_ID);
 
             if (repoUrl != null && targetDir != null) {
+                sCloneCancelled.set(false);
                 startForegroundNotification();
-                performClone(repoUrl, projectName, new File(targetDir), gitUser, gitToken, projectId);
+                performClone(repoUrl, projectName, new File(targetDir), useStoredAuth, projectId);
             } else {
                 stopSelf();
             }
@@ -174,11 +189,20 @@ public class GitCloneService extends Service {
                 PendingIntent.FLAG_IMMUTABLE
         );
 
+        Intent cancelIntent = new Intent(this, GitCloneService.class).setAction(ACTION_CANCEL_CLONE);
+        PendingIntent cancelPendingIntent = PendingIntent.getService(
+                this,
+                1,
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
         notificationBuilder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Cloning Repository")
                 .setContentText("Initializing...")
                 .setSmallIcon(R.mipmap.ic_launcher_monochrome)
                 .setContentIntent(pendingIntent)
+                .addAction(0, getString(R.string.vcode_customize_symbols_cancel), cancelPendingIntent)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setProgress(100, 0, true);
@@ -224,7 +248,7 @@ public class GitCloneService extends Service {
         stopSelf();
     }
 
-    private void performClone(String repoUrl, String projectName, File targetProjectDirectory, String gitUser, String gitToken, String projectId) {
+    private void performClone(String repoUrl, String projectName, File targetProjectDirectory, boolean useStoredAuth, String projectId) {
         sIsCloning = true;
         sActiveProjectName = projectName != null ? projectName : "";
         sLastTask = "";
@@ -232,6 +256,18 @@ public class GitCloneService extends Service {
         sLastTotal = 0;
         sLastPercentage = 0;
         ExecutorProvider.getInstance().runOnIo(() -> {
+            String gitUser = null;
+            String gitToken = null;
+            if (useStoredAuth && repoUrl.startsWith("http")) {
+                GitCredentialStore store = new GitCredentialStore();
+                gitUser = store.getUsername(getApplicationContext());
+                try {
+                    gitToken = store.getToken(getApplicationContext());
+                } catch (Exception e) {
+                    IdeLogger.Global.e("VCode", "Failed to read stored Git token for clone", e);
+                }
+            }
+
             var result = GitRepository.cloneRepo(getFilesDir(), repoUrl, targetProjectDirectory, gitUser, gitToken, new GitRepository.CloneProgressCallback() {
                 @Override
                 public void onProgress(String task, int done, int total) {
@@ -259,7 +295,17 @@ public class GitCloneService extends Service {
                 public void onTaskDone() {
                     // Ignored for service
                 }
-            });
+            }, sCloneCancelled::get);
+
+            if (result.isCancelled()) {
+                FileUtils.deleteRecursive(targetProjectDirectory);
+                sIsCloning = false;
+                sCloneCancelled.set(false);
+                CloneListener listener = getListener();
+                if (listener != null) listener.onFailure("Clone cancelled.");
+                showCompletionNotification(targetProjectDirectory, false, "Clone cancelled.");
+                return;
+            }
 
             if (result.isSuccess()) {
                 try {

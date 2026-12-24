@@ -439,6 +439,8 @@
     <string name="vcode_git_clear_search">Clear search</string>
     <string name="vcode_git_expand_section">Expand section</string>
     <string name="vcode_git_collapse_section">Collapse section</string>
+    <string name="vcode_git_load_older_commits">Load older commits</string>
+    <string name="vcode_git_loading_more_commits">Loading commits…</string>
 
     <!--    Fragment: Git Changes-->
     <string name="vcode_staged_changes_label">Staged Changes</string>
@@ -525,6 +527,9 @@
     <string name="vcode_git_no_matching_branches_desc">Try a different branch name</string>
     <string name="vcode_git_action_copy_branch_name">Copy branch name</string>
     <string name="vcode_git_branch_name_copied">Branch name copied.</string>
+    <string name="vcode_git_branch_unmerged_title">Branch Not Merged</string>
+    <string name="vcode_git_branch_unmerged_desc">Branch \'%1$s\' has commits that are not merged into the current branch. Force-deleting it may lose those commits.</string>
+    <string name="vcode_git_force_delete_btn">Force Delete</string>
 
     <!--    Bottom Sheet: Git Fetch Review-->
     <string name="vcode_incoming_commits_badge">%1$d incoming</string>
@@ -556,6 +561,7 @@
     <string name="vcode_git_push_failed_title">Push Failed</string>
     <string name="vcode_git_fetch_failed_title">Fetch Failed</string>
     <string name="vcode_view_changes">View Changes</string>
+    <string name="vcode_git_author_required_error">Configure your Git author name and email in Git settings before reverting commits.</string>
 
 
     <!--    Bottom Sheet: Git Stash Message-->

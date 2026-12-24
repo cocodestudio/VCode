@@ -2,4 +2,7 @@
 <full-backup-content>
     <include domain="sharedpref" path="."/>
     <exclude domain="sharedpref" path="vcode_git_remote_credentials.xml"/>
+    <exclude domain="sharedpref" path="vcode_git_credentials.xml"/>
+    <exclude domain="sharedpref" path="vcode_secret_store.xml"/>
+    <exclude domain="sharedpref" path="vcode_github_pending_auth.xml"/>
 </full-backup-content>

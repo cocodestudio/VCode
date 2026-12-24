@@ -24,6 +24,7 @@ import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -40,10 +41,14 @@ public class GitViewModel extends AndroidViewModel {
     private final GitRepository repository;
     private final GitCredentialStore credentialStore;
 
+    public static final int COMMIT_HISTORY_PAGE_SIZE = 50;
+
     // Reactive data streams for Git status and history
     private final MutableLiveData<List<GitFileItem>> stagedFiles = new MutableLiveData<>();
     private final MutableLiveData<List<GitFileItem>> unstagedFiles = new MutableLiveData<>();
     private final MutableLiveData<List<CommitItem>> commitHistory = new MutableLiveData<>();
+    private final MutableLiveData<Boolean> hasMoreCommits = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> isLoadingMoreCommits = new MutableLiveData<>(false);
     private final MutableLiveData<List<BranchItem>> localBranches = new MutableLiveData<>();
     private final MutableLiveData<List<BranchItem>> remoteBranches = new MutableLiveData<>();
     private final MutableLiveData<String> currentBranch = new MutableLiveData<>();
@@ -53,6 +58,7 @@ public class GitViewModel extends AndroidViewModel {
     // UI state indicators
     private final MutableLiveData<String> logOutput = new MutableLiveData<>("");
     private final MutableLiveData<GitRepository.GitConflictException> conflictEvent = new MutableLiveData<>();
+    private final MutableLiveData<String> branchNotMergedEvent = new MutableLiveData<>();
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
     private final MutableLiveData<Boolean> isLoading = new MutableLiveData<>();
     private final MutableLiveData<Boolean> isNotRepository = new MutableLiveData<>(false);
@@ -151,7 +157,7 @@ public class GitViewModel extends AndroidViewModel {
             try {
                 List<GitFileItem> staged = repository.getStagedFiles();
                 List<GitFileItem> unstaged = repository.getUnstagedFiles();
-                List<CommitItem> history = repository.getCommitHistory();
+                GitRepository.CommitPage firstPage = repository.getCommitHistoryPage(COMMIT_HISTORY_PAGE_SIZE, 0);
                 List<BranchItem> locals = repository.getBranches(false);
                 List<BranchItem> remotes = repository.getBranches(true);
 
@@ -163,7 +169,9 @@ public class GitViewModel extends AndroidViewModel {
 
                 stagedFiles.postValue(staged);
                 unstagedFiles.postValue(unstaged);
-                commitHistory.postValue(history);
+                commitHistory.postValue(new ArrayList<>(firstPage.getCommits()));
+                hasMoreCommits.postValue(firstPage.hasMore());
+                isLoadingMoreCommits.postValue(false);
                 localBranches.postValue(locals);
                 remoteBranches.postValue(remotes);
 
@@ -324,6 +332,11 @@ public class GitViewModel extends AndroidViewModel {
         runAction(repository::stageAll);
     }
 
+    public void stageFiles(@NonNull List<String> paths) {
+        if (paths.isEmpty()) return;
+        runAction(() -> repository.stageFiles(paths));
+    }
+
     public void unstageAll() {
         runAction(repository::unstageAll);
     }
@@ -334,8 +347,39 @@ public class GitViewModel extends AndroidViewModel {
 
     public void amendCommit(String message) {
         runAction(() -> {
-            repository.amendCommit(message);
+            AuthorInfo author = resolveAuthor();
+            String resolvedName = author != null ? author.getName() : null;
+            String resolvedEmail = author != null ? author.getEmail() : null;
+            repository.amendCommit(message, resolvedName, resolvedEmail);
             clearDraftCommitMessage();
+        });
+    }
+
+    public void loadMoreCommits() {
+        if (Boolean.TRUE.equals(isLoadingMoreCommits.getValue())) return;
+        if (!Boolean.TRUE.equals(hasMoreCommits.getValue())) return;
+
+        List<CommitItem> current = commitHistory.getValue();
+        int skip = current != null ? current.size() : 0;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            isLoadingMoreCommits.setValue(true);
+        } else {
+            isLoadingMoreCommits.postValue(true);
+        }
+
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                GitRepository.CommitPage page = repository.getCommitHistoryPage(COMMIT_HISTORY_PAGE_SIZE, skip);
+                List<CommitItem> existing = commitHistory.getValue();
+                List<CommitItem> merged = existing != null ? new ArrayList<>(existing) : new ArrayList<>();
+                merged.addAll(page.getCommits());
+                commitHistory.postValue(merged);
+                hasMoreCommits.postValue(page.hasMore());
+            } catch (Exception e) {
+                postError("Failed to load more commits: " + e.getMessage());
+            } finally {
+                isLoadingMoreCommits.postValue(false);
+            }
         });
     }
 
@@ -489,7 +533,15 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void deleteBranch(String name) {
-        runAction(() -> repository.deleteBranch(name));
+        deleteBranch(name, false);
+    }
+
+    public void deleteBranch(String name, boolean force) {
+        runAction(() -> repository.deleteBranch(name, force));
+    }
+
+    public void clearBranchNotMergedEvent() {
+        branchNotMergedEvent.setValue(null);
     }
 
     public void softReset(String commitRef) {
@@ -559,6 +611,8 @@ public class GitViewModel extends AndroidViewModel {
                     WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(resolveProjectDir());
                 }
                 refreshAll();
+            } catch (GitRepository.GitBranchNotMergedException e) {
+                branchNotMergedEvent.postValue(e.getBranchName());
             } catch (GitRepository.GitConflictException e) {
                 if (syncMode != SyncMode.NONE) {
                     GitWorkspaceSyncHelper.syncAfterGitMutation(
@@ -619,6 +673,18 @@ public class GitViewModel extends AndroidViewModel {
 
     public LiveData<List<CommitItem>> getCommitHistory() {
         return commitHistory;
+    }
+
+    public LiveData<Boolean> getHasMoreCommits() {
+        return hasMoreCommits;
+    }
+
+    public LiveData<Boolean> getIsLoadingMoreCommits() {
+        return isLoadingMoreCommits;
+    }
+
+    public LiveData<String> getBranchNotMergedEvent() {
+        return branchNotMergedEvent;
     }
 
     public LiveData<List<BranchItem>> getLocalBranches() {

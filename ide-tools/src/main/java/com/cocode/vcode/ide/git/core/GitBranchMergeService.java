@@ -15,15 +15,13 @@ import org.eclipse.jgit.api.FetchCommand;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.ListBranchCommand;
 import org.eclipse.jgit.api.MergeResult;
-import org.eclipse.jgit.api.PullCommand;
-import org.eclipse.jgit.api.PullResult;
 import org.eclipse.jgit.api.PushCommand;
-import org.eclipse.jgit.api.RebaseResult;
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.StashCreateCommand;
-import org.eclipse.jgit.api.Status;
+import org.eclipse.jgit.api.errors.CanceledException;
 import org.eclipse.jgit.api.errors.CheckoutConflictException;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.api.errors.NotMergedException;
 import org.eclipse.jgit.api.errors.StashApplyFailureException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
@@ -53,6 +51,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Coordinates branches, checkouts, merges, reverts, resets, stashes, and remote sync.
@@ -160,11 +159,13 @@ final class GitBranchMergeService {
         }
     }
 
-    void deleteBranch(String name) throws Exception {
+    void deleteBranch(String name, boolean force) throws Exception {
         handle.acquireWrite();
         try {
             handle.checkClosed();
-            handle.getGit().branchDelete().setBranchNames(name).setForce(true).call();
+            handle.getGit().branchDelete().setBranchNames(name).setForce(force).call();
+        } catch (NotMergedException e) {
+            throw new GitRepository.GitBranchNotMergedException(name);
         } finally {
             handle.releaseWrite();
         }
@@ -248,87 +249,141 @@ final class GitBranchMergeService {
     }
 
     String push(String remoteUrl, String pat, String branch) throws Exception {
+        Repository repo;
         handle.acquireRead();
         try {
             handle.checkClosed();
-            Git git = handle.getGit();
-            PushCommand pushCommand = git.push().setRemote("origin").add(branch);
-            if (remoteUrl != null && remoteUrl.startsWith("http")) {
-                pushCommand.setCredentialsProvider(
-                        new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
-            } else {
-                pushCommand.setTransportConfigCallback(
-                        SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
-            }
+            repo = handle.getGit().getRepository();
+        } finally {
+            handle.releaseRead();
+        }
 
-            Iterable<PushResult> results = pushCommand.call();
-            for (PushResult result : results) {
-                for (RemoteRefUpdate update : result.getRemoteUpdates()) {
-                    validateRemoteRefUpdate(update, branch);
+        Iterable<PushResult> results;
+        handle.acquireNetwork();
+        try {
+            if (handle.isClosed()) {
+                throw new IllegalStateException("Git repository is closed");
+            }
+            try (Git networkGit = new Git(repo)) {
+                PushCommand pushCommand = networkGit.push().setRemote("origin").add(branch);
+                if (remoteUrl != null && remoteUrl.startsWith("http")) {
+                    pushCommand.setCredentialsProvider(
+                            new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
+                } else {
+                    pushCommand.setTransportConfigCallback(
+                            SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
                 }
+                results = pushCommand.call();
             }
+        } finally {
+            handle.releaseNetwork();
+        }
 
-            try {
-                StoredConfig config = git.getRepository().getConfig();
+        for (PushResult result : results) {
+            for (RemoteRefUpdate update : result.getRemoteUpdates()) {
+                validateRemoteRefUpdate(update, branch);
+            }
+        }
+
+        handle.acquireWrite();
+        try {
+            if (!handle.isClosed()) {
+                StoredConfig config = repo.getConfig();
                 String trackingRemote = config.getString("branch", branch, "remote");
                 if (trackingRemote == null || trackingRemote.isEmpty()) {
                     config.setString("branch", branch, "remote", "origin");
                     config.setString("branch", branch, "merge", "refs/heads/" + branch);
                     config.save();
                 }
-            } catch (Exception ignored) {
             }
-            return "Push completed successfully.";
+        } catch (Exception ignored) {
         } finally {
-            handle.releaseRead();
+            handle.releaseWrite();
         }
+        return "Push completed successfully.";
     }
 
     String pull(String remoteUrl, String pat, String branch,
                 @Nullable String authorName, @Nullable String authorEmail) throws Exception {
-        if (authorName != null && !authorName.isEmpty() && authorEmail != null && !authorEmail.isEmpty()) {
-            commitHistory.ensureUserConfig(authorName, authorEmail);
+        Repository repo;
+        handle.acquireWrite();
+        try {
+            handle.checkClosed();
+            if (authorName != null && !authorName.isEmpty() && authorEmail != null && !authorEmail.isEmpty()) {
+                commitHistory.ensureUserConfig(authorName, authorEmail);
+            }
+            commitHistory.ensureOriginConfigured(remoteUrl);
+            repo = handle.getGit().getRepository();
+        } finally {
+            handle.releaseWrite();
         }
-        commitHistory.ensureOriginConfigured(remoteUrl);
 
-        Git git = handle.getGit();
-        PullCommand pullCommand = git.pull().setRemote("origin").setRemoteBranchName(branch);
-        if (remoteUrl != null && remoteUrl.startsWith("http")) {
-            pullCommand.setCredentialsProvider(
-                    new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
-        } else {
-            pullCommand.setTransportConfigCallback(
-                    SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
+        handle.notifyPrePull();
+        FetchResult fetchResult;
+        handle.acquireNetwork();
+        try {
+            if (handle.isClosed()) {
+                throw new IllegalStateException("Git repository is closed");
+            }
+            try (Git networkGit = new Git(repo)) {
+                FetchCommand fetchCommand = networkGit.fetch()
+                        .setRemote("origin")
+                        .setRemoveDeletedRefs(true)
+                        .setRefSpecs(new RefSpec("+refs/heads/*:refs/remotes/origin/*"));
+                if (remoteUrl != null && remoteUrl.startsWith("http")) {
+                    fetchCommand.setCredentialsProvider(
+                            new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
+                } else {
+                    fetchCommand.setTransportConfigCallback(
+                            SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
+                }
+                fetchResult = fetchCommand.call();
+            }
+        } catch (Exception e) {
+            handle.notifyPostPull(false, Collections.emptyList());
+            throw e;
+        } finally {
+            handle.releaseNetwork();
         }
 
         File workTree = handle.resolveWorkTree();
-        PullResult result;
+        MergeResult mergeResult;
         handle.pauseWatcher(workTree);
         try {
+            handle.acquireWrite();
             try {
-                handle.notifyPrePull();
-                handle.acquireWrite();
-                try {
-                    handle.checkClosed();
-                    result = pullCommand.call();
-                } finally {
-                    handle.releaseWrite();
+                handle.checkClosed();
+                Git git = handle.getGit();
+                ObjectId remoteBranchId = repo.resolve("refs/remotes/origin/" + branch);
+                if (remoteBranchId == null) {
+                    handle.notifyPostPull(false, Collections.emptyList());
+                    throw new Exception("Remote branch 'origin/" + branch + "' was not found.");
                 }
+                mergeResult = git.merge().include(remoteBranchId).call();
             } catch (CheckoutConflictException e) {
                 handle.notifyPostPull(false, Collections.emptyList());
                 throw toCheckoutConflict(e);
-            } catch (Exception e) {
-                handle.notifyPostPull(false, Collections.emptyList());
-                throw e;
+            } finally {
+                handle.releaseWrite();
             }
 
-            if (!result.isSuccessful()) {
+            if (mergeResult != null && !mergeResult.getMergeStatus().isSuccessful()) {
                 handle.notifyPostPull(false, Collections.emptyList());
-                handleFailedPullResult(git, result);
+                if (mergeResult.getMergeStatus() == MergeResult.MergeStatus.CONFLICTING) {
+                    Set<String> conflicts = mergeResult.getConflicts() != null
+                            ? mergeResult.getConflicts().keySet() : new HashSet<>();
+                    throw new GitRepository.GitConflictException("Merge conflicts detected", new ArrayList<>(conflicts));
+                }
+                if (mergeResult.getMergeStatus() == MergeResult.MergeStatus.CHECKOUT_CONFLICT) {
+                    List<String> conflicts = mergeResult.getCheckoutConflicts() != null
+                            ? mergeResult.getCheckoutConflicts() : new ArrayList<>();
+                    throw new GitRepository.GitCheckoutConflictException(
+                            "Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
+                }
+                throw new Exception("Pull failed: " + mergeResult.getMergeStatus());
             }
 
             handle.notifyPostPull(true, new ArrayList<>());
-            FetchResult fetchResult = result.getFetchResult();
             if (fetchResult != null && !fetchResult.getTrackingRefUpdates().isEmpty()) {
                 return "Pulled successfully. " + fetchResult.getTrackingRefUpdates().size() + " ref(s) updated.";
             }
@@ -339,21 +394,41 @@ final class GitBranchMergeService {
     }
 
     String fetch(String remoteUrl, String pat) throws Exception {
-        commitHistory.ensureOriginConfigured(remoteUrl);
-        FetchCommand fetchCommand = handle.getGit().fetch()
-                .setRemote("origin")
-                .setRemoveDeletedRefs(true)
-                .setRefSpecs(new RefSpec("+refs/heads/*:refs/remotes/origin/*"));
-
-        if (remoteUrl != null && remoteUrl.startsWith("http")) {
-            fetchCommand.setCredentialsProvider(
-                    new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
-        } else {
-            fetchCommand.setTransportConfigCallback(
-                    SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
+        Repository repo;
+        handle.acquireWrite();
+        try {
+            handle.checkClosed();
+            commitHistory.ensureOriginConfigured(remoteUrl);
+            repo = handle.getGit().getRepository();
+        } finally {
+            handle.releaseWrite();
         }
 
-        FetchResult result = fetchCommand.call();
+        FetchResult result;
+        handle.acquireNetwork();
+        try {
+            if (handle.isClosed()) {
+                throw new IllegalStateException("Git repository is closed");
+            }
+            try (Git networkGit = new Git(repo)) {
+                FetchCommand fetchCommand = networkGit.fetch()
+                        .setRemote("origin")
+                        .setRemoveDeletedRefs(true)
+                        .setRefSpecs(new RefSpec("+refs/heads/*:refs/remotes/origin/*"));
+
+                if (remoteUrl != null && remoteUrl.startsWith("http")) {
+                    fetchCommand.setCredentialsProvider(
+                            new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
+                } else {
+                    fetchCommand.setTransportConfigCallback(
+                            SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
+                }
+                result = fetchCommand.call();
+            }
+        } finally {
+            handle.releaseNetwork();
+        }
+
         Collection<TrackingRefUpdate> updates = result.getTrackingRefUpdates();
         if (updates == null || updates.isEmpty()) {
             return "Already up to date. No new changes on remote.";
@@ -657,35 +732,6 @@ final class GitBranchMergeService {
         }
     }
 
-    private static void handleFailedPullResult(Git git, PullResult result) throws Exception {
-        MergeResult merge = result.getMergeResult();
-        if (merge != null) {
-            if (merge.getMergeStatus() == MergeResult.MergeStatus.CONFLICTING) {
-                Set<String> conflicts = merge.getConflicts() != null
-                        ? merge.getConflicts().keySet() : new HashSet<>();
-                throw new GitRepository.GitConflictException("Merge conflicts detected", new ArrayList<>(conflicts));
-            }
-            if (merge.getMergeStatus() == MergeResult.MergeStatus.CHECKOUT_CONFLICT) {
-                List<String> conflicts = merge.getCheckoutConflicts() != null
-                        ? merge.getCheckoutConflicts() : new ArrayList<>();
-                throw new GitRepository.GitCheckoutConflictException(
-                        "Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
-            }
-            throw new Exception("Pull failed: " + merge.getMergeStatus().toString());
-        }
-        RebaseResult rebase = result.getRebaseResult();
-        if (rebase != null) {
-            if (rebase.getStatus() == RebaseResult.Status.STOPPED
-                    || rebase.getStatus() == RebaseResult.Status.CONFLICTS) {
-                Status status = git.status().call();
-                throw new GitRepository.GitConflictException(
-                        "Rebase conflicts detected", new ArrayList<>(status.getConflicting()));
-            }
-            throw new Exception("Pull (rebase) failed: " + rebase.getStatus().toString());
-        }
-        throw new Exception("Pull failed — unknown reason.");
-    }
-
     @NonNull
     private static String getTrackingUpdateType(TrackingRefUpdate u) {
         RefUpdate.Result r = u.getResult();
@@ -720,12 +766,21 @@ final class GitBranchMergeService {
 
     static GitOperationResult cloneRepo(@Nullable File filesDir, String url, File targetDir,
                                         String username, String token,
-                                        @Nullable GitRepository.CloneProgressCallback callback) {
+                                        @Nullable GitRepository.CloneProgressCallback callback,
+                                        @Nullable BooleanSupplier isCancelled) {
+        BooleanSupplier cancelCheck = isCancelled != null ? isCancelled : () -> false;
+        if (cancelCheck.getAsBoolean()) {
+            deleteQuietly(targetDir);
+            return GitOperationResult.cancelled("Clone cancelled");
+        }
         try {
             CloneCommand clone = Git.cloneRepository().setURI(url).setDirectory(targetDir);
             if (url.startsWith("http")) {
+                String authUser = (username != null && !username.trim().isEmpty())
+                        ? username.trim()
+                        : (token != null ? token : "token");
                 clone.setCredentialsProvider(
-                        new UsernamePasswordCredentialsProvider(token != null ? token : "token", token != null ? token : ""));
+                        new UsernamePasswordCredentialsProvider(authUser, token != null ? token : ""));
             } else {
                 File keyRoot = filesDir != null ? filesDir : StoragePaths.Global.get().filesDir();
                 clone.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(keyRoot));
@@ -765,15 +820,39 @@ final class GitBranchMergeService {
                     if (callback != null) callback.onTaskDone();
                 }
 
-                @Override public boolean isCancelled() { return false; }
+                @Override public boolean isCancelled() { return cancelCheck.getAsBoolean(); }
 
                 @Override public void showDuration(boolean enabled) {}
             });
             try (Git result = clone.call()) {
+                if (cancelCheck.getAsBoolean()) {
+                    deleteQuietly(targetDir);
+                    return GitOperationResult.cancelled("Clone cancelled");
+                }
                 return GitOperationResult.success("Repository cloned successfully");
             }
+        } catch (CanceledException e) {
+            deleteQuietly(targetDir);
+            return GitOperationResult.cancelled("Clone cancelled");
         } catch (GitAPIException e) {
+            if (cancelCheck.getAsBoolean()) {
+                deleteQuietly(targetDir);
+                return GitOperationResult.cancelled("Clone cancelled");
+            }
             return GitOperationResult.error("Clone failed: " + e.getMessage());
         }
+    }
+
+    private static void deleteQuietly(@Nullable File target) {
+        if (target == null || !target.exists()) return;
+        if (target.isDirectory()) {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteQuietly(child);
+                }
+            }
+        }
+        target.delete();
     }
 }

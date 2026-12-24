@@ -4,7 +4,9 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 
+import org.eclipse.jgit.api.AddCommand;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.RmCommand;
 import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
@@ -62,9 +64,11 @@ final class GitStatusService {
             if (handle.isClosed() || git == null) return new ArrayList<>();
             Status status = git.status().call();
             List<GitFileItem> items = new ArrayList<>();
-            addFiles(items, status.getModified(), "M", false);
+            Set<String> conflicting = status.getConflicting();
+            addFiles(items, conflicting, "U", false);
+            addFilesExcluding(items, status.getModified(), conflicting, "M", false);
             addFiles(items, status.getUntracked(), "?", false);
-            addFiles(items, status.getMissing(), "D", false);
+            addFilesExcluding(items, status.getMissing(), conflicting, "D", false);
             return items;
         } finally {
             handle.releaseRead();
@@ -95,6 +99,44 @@ final class GitStatusService {
                 git.rm().addFilepattern(relPath).call();
             } else {
                 git.add().addFilepattern(relPath).call();
+            }
+        } finally {
+            handle.releaseWrite();
+        }
+    }
+
+    void stageFiles(@NonNull List<String> paths) throws Exception {
+        if (paths.isEmpty()) return;
+        handle.acquireWrite();
+        try {
+            handle.checkClosed();
+            Git git = handle.getGit();
+            File workTree = git.getRepository().getWorkTree();
+            List<String> toAdd = new ArrayList<>();
+            List<String> toRemove = new ArrayList<>();
+            for (String path : paths) {
+                if (path == null || path.trim().isEmpty()) continue;
+                String relPath = toRelativePath(workTree, path);
+                File file = new File(workTree, relPath);
+                if (file.exists()) {
+                    toAdd.add(relPath);
+                } else {
+                    toRemove.add(relPath);
+                }
+            }
+            if (!toAdd.isEmpty()) {
+                AddCommand addCmd = git.add();
+                for (String relPath : toAdd) {
+                    addCmd.addFilepattern(relPath);
+                }
+                addCmd.call();
+            }
+            if (!toRemove.isEmpty()) {
+                RmCommand rmCmd = git.rm();
+                for (String relPath : toRemove) {
+                    rmCmd.addFilepattern(relPath);
+                }
+                rmCmd.call();
             }
         } finally {
             handle.releaseWrite();
@@ -143,8 +185,14 @@ final class GitStatusService {
             handle.acquireWrite();
             try {
                 handle.checkClosed();
+                Git git = handle.getGit();
                 String relPath = toRelativePath(workTree, path);
-                handle.getGit().checkout().addPath(relPath).call();
+                Status status = git.status().call();
+                if (status.getUntracked().contains(relPath)) {
+                    deleteUntrackedPathSafely(workTree, relPath);
+                } else {
+                    git.checkout().addPath(relPath).call();
+                }
             } finally {
                 handle.releaseWrite();
             }
@@ -281,12 +329,50 @@ final class GitStatusService {
     }
 
     private static void addFiles(List<GitFileItem> list, Set<String> paths, String status, boolean staged) {
+        addFilesExcluding(list, paths, Collections.emptySet(), status, staged);
+    }
+
+    private static void addFilesExcluding(List<GitFileItem> list,
+                                          Set<String> paths,
+                                          Set<String> excluded,
+                                          String status,
+                                          boolean staged) {
         for (String path : paths) {
-            if (path.startsWith(".vcode/") || path.startsWith("node_modules/")) {
+            if (excluded.contains(path) || path.startsWith(".vcode/") || path.startsWith("node_modules/")) {
                 continue;
             }
             list.add(new GitFileItem(path, new File(path).getName(), status, staged));
         }
+    }
+
+    private static void deleteUntrackedPathSafely(@Nullable File workTree, @NonNull String relPath) throws Exception {
+        if (workTree == null) {
+            throw new IllegalStateException("Repository work tree is unavailable");
+        }
+        String rootCanon = workTree.getCanonicalPath();
+        String rootPrefix = rootCanon.endsWith(File.separator) ? rootCanon : rootCanon + File.separator;
+        File target = new File(workTree, relPath);
+        String targetCanon = target.getCanonicalPath();
+        if (!targetCanon.startsWith(rootPrefix)) {
+            throw new SecurityException("Refusing to delete path outside repository root: " + relPath);
+        }
+        if (target.exists() && !deleteRecursively(target)) {
+            throw new IllegalStateException("Failed to remove untracked path: " + relPath);
+        }
+    }
+
+    private static boolean deleteRecursively(@NonNull File file) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    if (!deleteRecursively(child)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return file.delete();
     }
 
     private static AbstractTreeIterator buildCommitTreeIterator(@NonNull Repository repository,

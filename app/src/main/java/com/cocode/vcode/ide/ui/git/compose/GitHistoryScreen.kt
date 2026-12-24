@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +56,7 @@ import com.cocode.vcode.ide.ui.commitdetails.CommitDetailsActivity
 import com.cocode.vcode.ide.ui.dialogs.ResetCommitDialog
 import com.cocode.vcode.ide.ui.git.GitViewModel
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
+import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem
 import com.cocode.vcode.ide.ui.sheets.common.IconTintMode
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
@@ -79,6 +81,8 @@ fun GitHistoryScreen(
 ) {
     val context = LocalContext.current
     val fullHistory by viewModel.commitHistory.observeAsComposeState(emptyList())
+    val hasMoreCommits by viewModel.hasMoreCommits.observeAsComposeState(false)
+    val isLoadingMore by viewModel.isLoadingMoreCommits.observeAsComposeState(false)
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     // Capture HEAD before filtering so search results never falsely badge an older commit as HEAD.
@@ -204,10 +208,45 @@ fun GitHistoryScreen(
                     item = item,
                     isHead = isHead,
                     isFirst = isFirst,
-                    isLast = isLast,
+                    isLast = isLast && !hasMoreCommits,
                     onClick = { openCommitDetails(item) },
                     onOverflowClick = { openCommitOverflow(item) }
                 )
+            }
+
+            if (hasMoreCommits && searchQuery.isBlank()) {
+                item(key = "load_more_commits") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isLoadingMore) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = VCodeTheme.colors.accentPrimary
+                                )
+                                Text(
+                                    text = stringResource(R.string.vcode_git_loading_more_commits),
+                                    style = VCodeTheme.typography.description,
+                                    color = VCodeTheme.colors.textSecondary
+                                )
+                            }
+                        } else {
+                            VCodeTonalButton(
+                                text = stringResource(R.string.vcode_git_load_older_commits),
+                                onClick = { viewModel.loadMoreCommits() },
+                                useTextButtonTypography = true
+                            )
+                        }
+                    }
+                }
             }
         }
     }
