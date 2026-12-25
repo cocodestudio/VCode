@@ -34,7 +34,11 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -144,6 +148,7 @@ private fun GitHubWorkspaceRoot(
     val typography = VCodeTheme.typography
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 4 })
     val scope = rememberCoroutineScope()
+    var refreshTick by remember { mutableIntStateOf(0) }
 
     val tabTitles = listOf(
         stringResource(R.string.vcode_github_tab_prs),
@@ -187,12 +192,26 @@ private fun GitHubWorkspaceRoot(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "$owner/$repo",
-                style = typography.modalTitle,
+                style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { refreshTick++ },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_arrows_rotate),
+                    contentDescription = stringResource(R.string.vcode_git_refresh),
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -213,7 +232,7 @@ private fun GitHubWorkspaceRoot(
             selectedTabIndex = pagerState.currentPage,
             containerColor = colors.bgSurface,
             contentColor = colors.accentPrimary,
-            edgePadding = 8.dp,
+            edgePadding = 12.dp,
             divider = { HorizontalDivider(thickness = 1.dp, color = colors.divider) }
         ) {
             tabTitles.forEachIndexed { index, title ->
@@ -237,6 +256,7 @@ private fun GitHubWorkspaceRoot(
 
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -248,23 +268,27 @@ private fun GitHubWorkspaceRoot(
                     repo = repo,
                     remoteName = remoteName,
                     currentBranch = currentBranch,
-                    fragmentManager = fragmentManager
+                    fragmentManager = fragmentManager,
+                    refreshTick = refreshTick
                 )
                 1 -> GitHubIssuesScreen(
                     owner = owner,
-                    repo = repo
+                    repo = repo,
+                    refreshTick = refreshTick
                 )
                 2 -> GitHubActionsScreen(
                     owner = owner,
                     repo = repo,
-                    currentBranch = currentBranch
+                    currentBranch = currentBranch,
+                    refreshTick = refreshTick
                 )
                 else -> GitHubReleasesScreen(
                     projectPath = projectPath,
                     owner = owner,
                     repo = repo,
                     currentBranch = currentBranch,
-                    fragmentManager = fragmentManager
+                    fragmentManager = fragmentManager,
+                    refreshTick = refreshTick
                 )
             }
         }

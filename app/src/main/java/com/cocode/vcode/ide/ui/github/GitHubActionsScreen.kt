@@ -13,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,12 +22,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,7 +80,8 @@ import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 fun GitHubActionsScreen(
     owner: String,
     repo: String,
-    currentBranch: String
+    currentBranch: String,
+    refreshTick: Int = 0
 ) {
     val context = LocalContext.current
     val colors = VCodeTheme.colors
@@ -118,7 +124,7 @@ fun GitHubActionsScreen(
         }
     }
 
-    LaunchedEffect(owner, repo, statusFilter) {
+    LaunchedEffect(owner, repo, statusFilter, refreshTick) {
         loadPage(1)
     }
 
@@ -126,50 +132,42 @@ fun GitHubActionsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bgDeep)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    null to R.string.vcode_github_state_all,
-                    "in_progress" to R.string.vcode_github_actions_filter_in_progress,
-                    "failure" to R.string.vcode_github_actions_filter_failed,
-                    "success" to R.string.vcode_github_actions_filter_success
-                ).forEach { (value, labelRes) ->
-                    val selected = statusFilter == value
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { statusFilter = value },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) colors.primaryContainer else colors.bgCard,
-                        border = BorderStroke(1.dp, if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider),
-                        shadowElevation = 0.dp
-                    ) {
-                        Text(
-                            text = stringResource(labelRes),
-                            style = typography.badge.copy(fontWeight = FontWeight.Medium),
-                            color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.vcode_github_tab_actions),
+                style = typography.sectionHeader,
+                color = colors.textSecondary,
+                modifier = Modifier.weight(1f)
+            )
             VCodePrimaryButton(
                 text = stringResource(R.string.vcode_github_actions_run_workflow),
                 onClick = { showDispatchSheet = true },
                 useTextButtonTypography = true
             )
+        }
+
+        PagerSafeChipRow {
+            listOf(
+                null to R.string.vcode_github_state_all,
+                "in_progress" to R.string.vcode_github_actions_filter_in_progress,
+                "failure" to R.string.vcode_github_actions_filter_failed,
+                "success" to R.string.vcode_github_actions_filter_success
+            ).forEach { (value, labelRes) ->
+                GitHubFilterChip(
+                    label = stringResource(labelRes),
+                    selected = statusFilter == value,
+                    onClick = { statusFilter = value },
+                    role = Role.Tab
+                )
+            }
         }
 
         when {
@@ -180,7 +178,7 @@ fun GitHubActionsScreen(
             }
             errorText != null -> {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -201,7 +199,7 @@ fun GitHubActionsScreen(
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 ) {
                     items(runs, key = { it.id }) { run ->
                         val badgeColor = when (run.conclusion.ifBlank { run.status }) {
@@ -331,11 +329,14 @@ private fun WorkflowRunDetailSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .heightIn(min = 260.dp, max = 600.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
@@ -538,11 +539,14 @@ private fun JobLogViewerSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .heightIn(min = 320.dp, max = 640.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
@@ -584,7 +588,7 @@ private fun JobLogViewerSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DispatchWorkflowSheet(
     owner: String,
@@ -621,35 +625,32 @@ private fun DispatchWorkflowSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(text = stringResource(R.string.vcode_github_actions_run_workflow), style = typography.modalTitle, color = colors.textPrimary)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 workflows.forEach { wf ->
-                    val selected = selectedWorkflow?.id == wf.id
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { selectedWorkflow = wf },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) colors.primaryContainer else colors.bgCard,
-                        border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.divider),
-                        shadowElevation = 0.dp
-                    ) {
-                        Text(
-                            text = wf.name,
-                            style = typography.badge,
-                            color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
+                    GitHubFilterChip(
+                        label = wf.name,
+                        selected = selectedWorkflow?.id == wf.id,
+                        onClick = { selectedWorkflow = wf },
+                        role = Role.RadioButton,
+                        enabled = !isBusy
+                    )
                 }
             }
             VCodeTextField(

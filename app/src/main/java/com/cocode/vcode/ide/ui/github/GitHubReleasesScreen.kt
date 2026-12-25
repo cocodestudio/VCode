@@ -6,17 +6,21 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -63,6 +66,7 @@ import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeSwitch
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
@@ -80,7 +84,8 @@ fun GitHubReleasesScreen(
     owner: String,
     repo: String,
     currentBranch: String,
-    fragmentManager: FragmentManager
+    fragmentManager: FragmentManager,
+    refreshTick: Int = 0
 ) {
     val context = LocalContext.current
     val colors = VCodeTheme.colors
@@ -92,6 +97,7 @@ fun GitHubReleasesScreen(
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showCreateSheet by remember { mutableStateOf(false) }
+    var deletingReleaseId by remember { mutableStateOf<Long?>(null) }
 
     val loadPage: (Int) -> Unit = { page ->
         if (page == 1) {
@@ -120,7 +126,7 @@ fun GitHubReleasesScreen(
         }
     }
 
-    LaunchedEffect(owner, repo) {
+    LaunchedEffect(owner, repo, refreshTick) {
         loadPage(1)
     }
 
@@ -203,7 +209,7 @@ fun GitHubReleasesScreen(
                                     Spacer(modifier = Modifier.weight(1f))
                                     Box(
                                         modifier = Modifier
-                                            .size(32.dp)
+                                            .size(40.dp)
                                             .clip(CircleShape)
                                             .clickable(role = Role.Button) {
                                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) }
@@ -214,14 +220,15 @@ fun GitHubReleasesScreen(
                                             painter = painterResource(id = EditorUiR.drawable.ic_globe),
                                             contentDescription = stringResource(R.string.vcode_git_open_on_github),
                                             tint = colors.accentPrimary,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                    val isDeleting = deletingReleaseId == release.id
                                     Box(
                                         modifier = Modifier
-                                            .size(32.dp)
+                                            .size(40.dp)
                                             .clip(CircleShape)
-                                            .clickable(role = Role.Button) {
+                                            .clickable(enabled = !isDeleting, role = Role.Button) {
                                                 val confirm = ConfirmDialogConfig(
                                                     "delete_release_confirm",
                                                     context.getString(R.string.vcode_github_releases_delete_title),
@@ -233,14 +240,19 @@ fun GitHubReleasesScreen(
                                                 )
                                                 UnifiedConfirmDialog.newInstance(confirm)
                                                     .setOnConfirmListener {
+                                                        deletingReleaseId = release.id
                                                         val appCtx = context.applicationContext
                                                         ExecutorProvider.getInstance().runOnIo {
                                                             runCatching {
                                                                 GitHubReleaseService().deleteRelease(GitCredentialStore().getToken(appCtx).orEmpty(), owner, repo, release.id)
                                                             }.onSuccess {
-                                                                ExecutorProvider.getInstance().runOnMain { loadPage(1) }
+                                                                ExecutorProvider.getInstance().runOnMain {
+                                                                    deletingReleaseId = null
+                                                                    loadPage(1)
+                                                                }
                                                             }.onFailure { err ->
                                                                 ExecutorProvider.getInstance().runOnMain {
+                                                                    deletingReleaseId = null
                                                                     Toast.makeText(appCtx, err.message.orEmpty(), Toast.LENGTH_SHORT).show()
                                                                 }
                                                             }
@@ -253,8 +265,8 @@ fun GitHubReleasesScreen(
                                         Icon(
                                             painter = painterResource(id = R.drawable.ic_trash),
                                             contentDescription = stringResource(R.string.vcode_action_delete),
-                                            tint = colors.accentError,
-                                            modifier = Modifier.size(16.dp)
+                                            tint = if (isDeleting) colors.textHint else colors.accentError,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -316,7 +328,7 @@ fun GitHubReleasesScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CreateReleaseSheet(
     projectPath: String,
@@ -362,11 +374,14 @@ private fun CreateReleaseSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -374,19 +389,21 @@ private fun CreateReleaseSheet(
         ) {
             Text(text = stringResource(R.string.vcode_github_releases_new), style = typography.modalTitle, color = colors.textPrimary)
             if (localTags.isNotEmpty()) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     localTags.take(10).forEach { tag ->
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { tagName = tag; if (title.isBlank()) title = tag },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (tagName == tag) colors.primaryContainer else colors.bgCard,
-                            border = BorderStroke(1.dp, if (tagName == tag) colors.accentPrimary else colors.divider),
-                            shadowElevation = 0.dp
-                        ) {
-                            Text(text = tag, style = typography.codeBadge, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                        }
+                        GitHubFilterChip(
+                            label = tag,
+                            selected = tagName == tag,
+                            onClick = {
+                                tagName = tag
+                                if (title.isBlank()) title = tag
+                            },
+                            role = Role.RadioButton,
+                            enabled = !isSubmitting
+                        )
                     }
                 }
             }
@@ -405,17 +422,35 @@ private fun CreateReleaseSheet(
                     BasicTextField(value = body, onValueChange = { body = it }, textStyle = typography.description.copy(color = colors.textPrimary), cursorBrush = SolidColor(colors.accentPrimary), modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp))
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = !isSubmitting, role = Role.Switch) { autoGenerateNotes = !autoGenerateNotes },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(text = stringResource(R.string.vcode_github_releases_generate_notes), style = typography.description, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(checked = autoGenerateNotes, onCheckedChange = { autoGenerateNotes = it })
+                VCodeSwitch(checked = autoGenerateNotes, enabled = !isSubmitting, onCheckedChange = { autoGenerateNotes = it })
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = !isSubmitting, role = Role.Switch) { isDraft = !isDraft },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(text = stringResource(R.string.vcode_github_state_draft), style = typography.description, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(checked = isDraft, onCheckedChange = { isDraft = it })
+                VCodeSwitch(checked = isDraft, enabled = !isSubmitting, onCheckedChange = { isDraft = it })
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = !isSubmitting, role = Role.Switch) { isPrerelease = !isPrerelease },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(text = stringResource(R.string.vcode_github_releases_prerelease), style = typography.description, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(checked = isPrerelease, onCheckedChange = { isPrerelease = it })
+                VCodeSwitch(checked = isPrerelease, enabled = !isSubmitting, onCheckedChange = { isPrerelease = it })
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 VCodeTextButton(text = stringResource(EditorUiR.string.vcode_action_cancel), onClick = onDismiss)

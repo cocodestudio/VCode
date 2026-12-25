@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,7 +81,8 @@ import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 @Composable
 fun GitHubIssuesScreen(
     owner: String,
-    repo: String
+    repo: String,
+    refreshTick: Int = 0
 ) {
     val context = LocalContext.current
     val colors = VCodeTheme.colors
@@ -128,7 +134,7 @@ fun GitHubIssuesScreen(
         }
     }
 
-    LaunchedEffect(owner, repo, stateFilter, selectedLabel) {
+    LaunchedEffect(owner, repo, stateFilter, selectedLabel, refreshTick) {
         loadPage(1)
     }
 
@@ -146,11 +152,13 @@ fun GitHubIssuesScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bgDeep)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -169,51 +177,27 @@ fun GitHubIssuesScreen(
             )
         }
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        PagerSafeChipRow {
             listOf(
                 "open" to R.string.vcode_github_state_open,
                 "closed" to R.string.vcode_github_state_closed,
                 "all" to R.string.vcode_github_state_all
             ).forEach { (value, labelRes) ->
-                val selected = stateFilter == value
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { stateFilter = value },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (selected) colors.primaryContainer else colors.bgCard,
-                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider),
-                    shadowElevation = 0.dp
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = typography.badge.copy(fontWeight = FontWeight.Medium),
-                        color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                GitHubFilterChip(
+                    label = stringResource(labelRes),
+                    selected = stateFilter == value,
+                    onClick = { stateFilter = value },
+                    role = Role.Tab
+                )
             }
             labels.take(12).forEach { lbl ->
                 val selected = selectedLabel == lbl.name
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { selectedLabel = if (selected) null else lbl.name },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (selected) colors.primaryContainer else colors.bgElevated,
-                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.divider),
-                    shadowElevation = 0.dp
-                ) {
-                    Text(
-                        text = lbl.name,
-                        style = typography.badge,
-                        color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
+                GitHubFilterChip(
+                    label = lbl.name,
+                    selected = selected,
+                    onClick = { selectedLabel = if (selected) null else lbl.name },
+                    role = Role.Checkbox
+                )
             }
         }
 
@@ -225,7 +209,7 @@ fun GitHubIssuesScreen(
             }
             errorText != null -> {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -246,7 +230,7 @@ fun GitHubIssuesScreen(
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 ) {
                     items(filtered, key = { it.number }) { issue ->
                         IssueCard(issue = issue, onClick = { selectedIssue = issue })
@@ -344,7 +328,12 @@ private fun IssueCard(issue: GitHubIssueItem, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             if (issue.labels.isNotEmpty()) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .nestedScroll(ConsumeHorizontalScrollConnection)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     issue.labels.forEach { lbl ->
                         Box(
                             modifier = Modifier
@@ -395,11 +384,14 @@ private fun IssueDetailSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .heightIn(min = 280.dp, max = 600.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
@@ -526,7 +518,7 @@ private fun IssueDetailSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CreateIssueSheet(
     owner: String,
@@ -550,11 +542,14 @@ private fun CreateIssueSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -589,27 +584,21 @@ private fun CreateIssueSheet(
                 }
             }
             if (availableLabels.isNotEmpty()) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     availableLabels.take(16).forEach { lbl ->
                         val selected = chosenLabels.contains(lbl.name)
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    chosenLabels = if (selected) chosenLabels - lbl.name else chosenLabels + lbl.name
-                                },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (selected) colors.primaryContainer else colors.bgElevated,
-                            border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.divider),
-                            shadowElevation = 0.dp
-                        ) {
-                            Text(
-                                text = lbl.name,
-                                style = typography.badge,
-                                color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
+                        GitHubFilterChip(
+                            label = lbl.name,
+                            selected = selected,
+                            onClick = {
+                                chosenLabels = if (selected) chosenLabels - lbl.name else chosenLabels + lbl.name
+                            },
+                            role = Role.Checkbox,
+                            enabled = !isSubmitting
+                        )
                     }
                 }
             }
@@ -691,11 +680,14 @@ fun IssueLinkPickerSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .heightIn(min = 220.dp, max = 460.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),

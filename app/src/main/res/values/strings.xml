@@ -1215,6 +1215,9 @@
     <string name="vcode_github_pr_review_comment">Comment</string>
     <string name="vcode_github_pr_review_submitted">Review submitted</string>
     <string name="vcode_github_pr_merge">Merge</string>
+    <string name="vcode_github_pr_merge_commit">Merge commit</string>
+    <string name="vcode_github_pr_merge_squash">Squash and merge</string>
+    <string name="vcode_github_pr_merge_rebase">Rebase and merge</string>
     <string name="vcode_github_pr_merge_confirm_title">Merge pull request?</string>
     <string name="vcode_github_pr_merge_confirm_desc">Merge PR #%1$d using %2$s?</string>
     <string name="vcode_github_pr_merged_success">Pull request merged</string>

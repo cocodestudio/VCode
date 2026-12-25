@@ -16,11 +16,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +39,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,6 +55,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +70,7 @@ import com.cocode.vcode.ide.git.github.GitHubGistService
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodeOutlinedButton
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeSwitch
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
@@ -127,7 +133,7 @@ class ShareGistDialogFragment : DialogFragment() {
  * Zero-XML Compose modal bottom sheet for browsing, creating, previewing, importing,
  * and deleting GitHub Gists.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GitHubGistsSheet(
     projectPath: String,
@@ -143,6 +149,7 @@ fun GitHubGistsSheet(
     var isLoading by remember { mutableStateOf(true) }
     var selectedGist by remember { mutableStateOf<GitHubGistItem?>(null) }
     var showCreate by remember { mutableStateOf(false) }
+    var isActionBusy by remember { mutableStateOf(false) }
 
     val loadPage: (Int) -> Unit = { page ->
         if (page == 1) isLoading = true
@@ -170,11 +177,14 @@ fun GitHubGistsSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .heightIn(min = 260.dp, max = 560.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
@@ -270,11 +280,14 @@ fun GitHubGistsSheet(
             onDismissRequest = { selectedGist = null },
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             containerColor = colors.bgSurface,
+            sheetMaxWidth = resolveGitHubSheetMaxWidth(),
             tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
@@ -304,12 +317,17 @@ fun GitHubGistsSheet(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (projectPath.isNotBlank()) {
                         VCodePrimaryButton(
                             text = stringResource(R.string.vcode_github_gists_import),
+                            enabled = !isActionBusy,
                             useTextButtonTypography = true,
                             onClick = {
+                                isActionBusy = true
                                 val appCtx = context.applicationContext
                                 ExecutorProvider.getInstance().runOnIo {
                                     runCatching {
@@ -319,11 +337,13 @@ fun GitHubGistsSheet(
                                         written.size
                                     }.onSuccess { count ->
                                         ExecutorProvider.getInstance().runOnMain {
+                                            isActionBusy = false
                                             Toast.makeText(appCtx, appCtx.getString(R.string.vcode_github_gists_imported, count), Toast.LENGTH_SHORT).show()
                                             selectedGist = null
                                         }
                                     }.onFailure { err ->
                                         ExecutorProvider.getInstance().runOnMain {
+                                            isActionBusy = false
                                             Toast.makeText(appCtx, err.message.orEmpty(), Toast.LENGTH_LONG).show()
                                         }
                                     }
@@ -333,21 +353,30 @@ fun GitHubGistsSheet(
                     }
                     VCodeOutlinedButton(
                         text = stringResource(R.string.vcode_git_open_on_github),
+                        enabled = !isActionBusy,
                         useTextButtonTypography = true,
                         onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(active.htmlUrl))) } }
                     )
                     VCodeTextButton(
                         text = stringResource(R.string.vcode_action_delete),
+                        enabled = !isActionBusy,
                         contentColor = colors.accentError,
                         onClick = {
+                            isActionBusy = true
                             val appCtx = context.applicationContext
                             ExecutorProvider.getInstance().runOnIo {
                                 runCatching {
                                     GitHubGistService().deleteGist(GitCredentialStore().getToken(appCtx).orEmpty(), active.id)
                                 }.onSuccess {
                                     ExecutorProvider.getInstance().runOnMain {
+                                        isActionBusy = false
                                         selectedGist = null
                                         loadPage(1)
+                                    }
+                                }.onFailure { err ->
+                                    ExecutorProvider.getInstance().runOnMain {
+                                        isActionBusy = false
+                                        Toast.makeText(appCtx, err.message.orEmpty(), Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -395,11 +424,14 @@ fun CreateGistSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -420,9 +452,15 @@ fun CreateGistSheet(
                     BasicTextField(value = content, onValueChange = { content = it }, textStyle = typography.codeSmall.copy(color = colors.textPrimary), cursorBrush = SolidColor(colors.accentPrimary), modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp))
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = !isBusy, role = Role.Switch) { isPublic = !isPublic },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(text = stringResource(R.string.vcode_github_gists_public), style = typography.description, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(checked = isPublic, onCheckedChange = { isPublic = it })
+                VCodeSwitch(checked = isPublic, enabled = !isBusy, onCheckedChange = { isPublic = it })
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 VCodeTextButton(text = stringResource(EditorUiR.string.vcode_action_cancel), onClick = onDismiss)

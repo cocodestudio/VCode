@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +36,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -74,6 +76,7 @@ import com.cocode.vcode.ide.ui.diff.DiffViewerActivity
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodeOutlinedButton
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeSwitch
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
@@ -97,7 +100,8 @@ fun GitHubPullRequestsScreen(
     repo: String,
     remoteName: String,
     currentBranch: String,
-    fragmentManager: FragmentManager
+    fragmentManager: FragmentManager,
+    refreshTick: Int = 0
 ) {
     val context = LocalContext.current
     val colors = VCodeTheme.colors
@@ -141,7 +145,7 @@ fun GitHubPullRequestsScreen(
         }
     }
 
-    LaunchedEffect(owner, repo, stateFilter) {
+    LaunchedEffect(owner, repo, stateFilter, refreshTick) {
         loadPage(1)
     }
 
@@ -160,11 +164,13 @@ fun GitHubPullRequestsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bgDeep)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -183,32 +189,18 @@ fun GitHubPullRequestsScreen(
             )
         }
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        PagerSafeChipRow {
             listOf(
                 "open" to R.string.vcode_github_state_open,
                 "closed" to R.string.vcode_github_state_closed,
                 "all" to R.string.vcode_github_state_all
             ).forEach { (value, labelRes) ->
-                val selected = stateFilter == value
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { stateFilter = value },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (selected) colors.primaryContainer else colors.bgCard,
-                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider),
-                    shadowElevation = 0.dp
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = typography.badge.copy(fontWeight = FontWeight.Medium),
-                        color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                GitHubFilterChip(
+                    label = stringResource(labelRes),
+                    selected = stateFilter == value,
+                    onClick = { stateFilter = value },
+                    role = Role.Tab
+                )
             }
         }
 
@@ -220,7 +212,7 @@ fun GitHubPullRequestsScreen(
             }
             errorText != null -> {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -241,7 +233,7 @@ fun GitHubPullRequestsScreen(
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 ) {
                     items(filtered, key = { it.number }) { pr ->
                         PrCard(pr = pr, onClick = { selectedPr = pr })
@@ -411,11 +403,14 @@ private fun PullRequestDetailSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .heightIn(min = 320.dp, max = 640.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
@@ -549,9 +544,9 @@ private fun PullRequestDetailSheet(
                         useTextButtonTypography = true,
                         onClick = {
                             val items = listOf(
-                                ActionItem("merge", "Merge commit", null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
-                                ActionItem("squash", "Squash and merge", null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
-                                ActionItem("rebase", "Rebase and merge", null, R.drawable.ic_code_branch, IconTintMode.DEFAULT)
+                                ActionItem("merge", context.getString(R.string.vcode_github_pr_merge_commit), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
+                                ActionItem("squash", context.getString(R.string.vcode_github_pr_merge_squash), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
+                                ActionItem("rebase", context.getString(R.string.vcode_github_pr_merge_rebase), null, R.drawable.ic_code_branch, IconTintMode.DEFAULT)
                             )
                             val cfg = OptionsSheetConfig("pr_merge", context.getString(R.string.vcode_github_pr_merge), null, OptionsLayoutStyle.LIST, items)
                             UnifiedOptionsBottomSheet.newInstance(cfg)
@@ -602,29 +597,18 @@ private fun PullRequestDetailSheet(
             }
 
             // Sub-tabs
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PagerSafeChipRow(horizontalPadding = 0.dp) {
                 listOf(
                     R.string.vcode_github_pr_tab_conversation,
                     R.string.vcode_github_pr_tab_commits,
                     R.string.vcode_github_pr_tab_files
                 ).forEachIndexed { idx, labelRes ->
-                    val selected = detailTab == idx
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { detailTab = idx },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) colors.primaryContainer else colors.bgCard,
-                        border = BorderStroke(1.dp, if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider),
-                        shadowElevation = 0.dp
-                    ) {
-                        Text(
-                            text = stringResource(labelRes),
-                            style = typography.badge.copy(fontWeight = FontWeight.Medium),
-                            color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
+                    GitHubFilterChip(
+                        label = stringResource(labelRes),
+                        selected = detailTab == idx,
+                        onClick = { detailTab = idx },
+                        role = Role.Tab
+                    )
                 }
             }
 
@@ -816,11 +800,14 @@ private fun CreatePullRequestSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.bgSurface,
+        sheetMaxWidth = resolveGitHubSheetMaxWidth(),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -872,9 +859,15 @@ private fun CreatePullRequestSheet(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = !isSubmitting, role = Role.Switch) { isDraft = !isDraft },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(text = stringResource(R.string.vcode_github_state_draft), style = typography.rowTitle, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(checked = isDraft, onCheckedChange = { isDraft = it })
+                VCodeSwitch(checked = isDraft, enabled = !isSubmitting, onCheckedChange = { isDraft = it })
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 VCodeTextButton(text = stringResource(EditorUiR.string.vcode_action_cancel), onClick = onDismiss)
