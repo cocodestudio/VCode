@@ -31,12 +31,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +57,10 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -66,6 +72,7 @@ import com.cocode.vcode.ide.data.git.GitHubAuthState
 import com.cocode.vcode.ide.ui.settings.components.VCodeDangerButton
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import kotlinx.coroutines.delay
@@ -129,6 +136,13 @@ class GitHubLoginBottomSheet : BaseBottomSheetDialogFragment() {
                         onStartAuth = {
                             hadActiveAuthFlowInSheet = true
                             GitHubAuthSessionManager.startAuthorization(requireContext())
+                        },
+                        onSignInWithPat = { pat, callback ->
+                            hadActiveAuthFlowInSheet = true
+                            GitHubAuthSessionManager.signInWithPat(requireContext(), pat) { ok, err ->
+                                callback(ok, err)
+                                if (!ok) hadActiveAuthFlowInSheet = false
+                            }
                         },
                         onCancelAuth = {
                             hadActiveAuthFlowInSheet = false
@@ -234,6 +248,7 @@ private fun copyCodeToClipboard(context: Context, userCode: String, showToast: B
 private fun GitHubLoginSheetContent(
     authState: GitHubAuthState,
     onStartAuth: () -> Unit,
+    onSignInWithPat: (String, (Boolean, String?) -> Unit) -> Unit,
     onCancelAuth: () -> Unit,
     onOpenGitHub: (userCode: String, uri: String) -> Unit,
     onDisconnect: () -> Unit,
@@ -298,6 +313,7 @@ private fun GitHubLoginSheetContent(
                 is GitHubAuthState.LoggedOut -> LoggedOutContent(
                     errorMessage = state.errorMessage,
                     onStartAuth = onStartAuth,
+                    onSignInWithPat = onSignInWithPat,
                     onDismiss = onDismiss
                 )
 
@@ -330,10 +346,16 @@ private fun GitHubLoginSheetContent(
 private fun LoggedOutContent(
     errorMessage: String?,
     onStartAuth: () -> Unit,
+    onSignInWithPat: (String, (Boolean, String?) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
+    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0 = Device Code, 1 = PAT
+    var patValue by remember { mutableStateOf("") }
+    var patVisible by remember { mutableStateOf(false) }
+    var isValidatingPat by remember { mutableStateOf(false) }
+    var patError by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -345,7 +367,10 @@ private fun LoggedOutContent(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = stringResource(R.string.vcode_github_device_flow_instructions),
+            text = stringResource(
+                if (selectedTab == 0) R.string.vcode_github_device_flow_instructions
+                else R.string.vcode_github_pat_scopes_hint
+            ),
             style = typography.description,
             color = colors.textSecondary,
             maxLines = 2,
@@ -354,7 +379,54 @@ private fun LoggedOutContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (!errorMessage.isNullOrBlank()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                stringResource(R.string.vcode_github_tab_device_code),
+                stringResource(R.string.vcode_github_tab_pat)
+            ).forEachIndexed { index, label ->
+                val selected = selectedTab == index
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isValidatingPat, role = Role.Tab) {
+                            selectedTab = index
+                            patError = null
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) colors.primaryContainer else colors.bgCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider
+                    ),
+                    shadowElevation = 0.dp
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = typography.button.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        val displayError = if (selectedTab == 1) patError ?: errorMessage else errorMessage
+        if (!displayError.isNullOrBlank()) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = colors.accentError.copy(alpha = 0.12f),
@@ -376,7 +448,7 @@ private fun LoggedOutContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = errorMessage,
+                        text = displayError,
                         style = typography.description,
                         color = colors.accentError,
                         modifier = Modifier.weight(1f)
@@ -386,40 +458,104 @@ private fun LoggedOutContent(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.bgCard,
-            border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (selectedTab == 0) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.bgCard,
+                border = BorderStroke(1.dp, colors.divider),
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_github),
-                    contentDescription = null,
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(36.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.vcode_github_account),
-                        style = typography.rowTitle,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_github),
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(36.dp)
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.vcode_github_device_flow_overview),
-                        style = typography.description,
-                        color = colors.textSecondary
-                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.vcode_github_account),
+                            style = typography.rowTitle,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.vcode_github_device_flow_overview),
+                            style = typography.description,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.vcode_github_pat_label),
+                style = typography.fieldLabel,
+                color = colors.textSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = colors.bgCard,
+                border = BorderStroke(1.dp, if (patError != null) colors.accentError else colors.outline),
+                shadowElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(start = 14.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (patValue.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.vcode_github_pat_hint),
+                                style = typography.codeSmall,
+                                color = colors.textHint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = patValue,
+                            onValueChange = { updated ->
+                                if (!isValidatingPat) {
+                                    patValue = updated
+                                    patError = null
+                                }
+                            },
+                            singleLine = true,
+                            textStyle = typography.codeSmall.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accentPrimary),
+                            visualTransformation = if (patVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button) { patVisible = !patVisible },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_lock),
+                            contentDescription = null,
+                            tint = if (patVisible) colors.accentPrimary else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -436,11 +572,28 @@ private fun LoggedOutContent(
                 onClick = onDismiss
             )
             Spacer(modifier = Modifier.width(8.dp))
-            VCodePrimaryButton(
-                text = stringResource(R.string.vcode_connect_github),
-                onClick = onStartAuth,
-                useTextButtonTypography = true
-            )
+            if (selectedTab == 0) {
+                VCodePrimaryButton(
+                    text = stringResource(R.string.vcode_connect_github),
+                    onClick = onStartAuth,
+                    useTextButtonTypography = true
+                )
+            } else {
+                VCodePrimaryButton(
+                    text = if (isValidatingPat) stringResource(R.string.vcode_working)
+                    else stringResource(R.string.vcode_github_pat_connect_btn),
+                    enabled = !isValidatingPat && patValue.isNotBlank(),
+                    onClick = {
+                        isValidatingPat = true
+                        patError = null
+                        onSignInWithPat(patValue) { ok, err ->
+                            isValidatingPat = false
+                            if (!ok) patError = err
+                        }
+                    },
+                    useTextButtonTypography = true
+                )
+            }
         }
     }
 }

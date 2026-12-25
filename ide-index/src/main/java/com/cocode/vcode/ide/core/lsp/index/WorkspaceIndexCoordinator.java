@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -55,6 +56,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     private final AtomicBoolean isBuilding = new AtomicBoolean(false);
     private final AtomicBoolean isIncrementalScanRunning = new AtomicBoolean(false);
     private final AtomicBoolean needsIncrementalRescan = new AtomicBoolean(false);
+    private final AtomicInteger activeDeltaTasks = new AtomicInteger(0);
     private final AtomicLong indexGeneration = new AtomicLong(0L);
     private final IdeScheduler scheduler;
     private final DebouncedJob<String> liveBufferDebouncer;
@@ -99,7 +101,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     @Override public boolean isBuilding() { return isBuilding.get(); }
     @Override public boolean isIncrementalScanRunning() { return isIncrementalScanRunning.get(); }
     @Override public boolean isIndexing() {
-        return isBuilding.get() || isIncrementalScanRunning.get() || needsIncrementalRescan.get();
+        return isBuilding.get() || isIncrementalScanRunning.get() || needsIncrementalRescan.get() || activeDeltaTasks.get() > 0;
     }
 
     @NonNull @Override public List<IndexSymbolEntry> queryPrefix(@Nullable String keyPrefix) { return queryPrefix(keyPrefix, 200); }
@@ -271,42 +273,50 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         }
         projectRoot = root.getAbsolutePath();
 
-        scheduler.runOnIndex(() -> {
-            try {
-                ensureSegmentedStoreUnderWriteLock(root);
-                if (deletedFiles != null) {
-                    for (File deleted : deletedFiles) {
-                        if (deleted != null) {
-                            if (deleted.isDirectory()) onDirectoryDeleted(deleted);
-                            else removeFileFromIndex(deleted);
+        activeDeltaTasks.incrementAndGet();
+        try {
+            scheduler.runOnIndex(() -> {
+                try {
+                    ensureSegmentedStoreUnderWriteLock(root);
+                    if (deletedFiles != null) {
+                        for (File deleted : deletedFiles) {
+                            if (deleted != null) {
+                                if (deleted.isDirectory()) onDirectoryDeleted(deleted);
+                                else removeFileFromIndex(deleted);
+                            }
                         }
                     }
-                }
-                List<File> supportedDirty = new ArrayList<>();
-                if (dirtyFiles != null) {
-                    for (File f : dirtyFiles) {
-                        if (f != null && f.exists()) {
-                            if (f.isDirectory()) queries.collectCandidateFiles(f, supportedDirty);
-                            else if (WorkspaceIndexQueryHelper.isSupportedFile(f)) supportedDirty.add(f);
+                    List<File> supportedDirty = new ArrayList<>();
+                    if (dirtyFiles != null) {
+                        for (File f : dirtyFiles) {
+                            if (f != null && f.exists()) {
+                                if (f.isDirectory()) queries.collectCandidateFiles(f, supportedDirty);
+                                else if (WorkspaceIndexQueryHelper.isSupportedFile(f)) supportedDirty.add(f);
+                            }
                         }
                     }
-                }
-                if (!supportedDirty.isEmpty() && indexLock.getReadHoldCount() == 0) {
-                    boolean acquired = !indexLock.isWriteLockedByCurrentThread();
-                    if (acquired) indexLock.writeLock().lock();
-                    try {
-                        disk.indexDirtyFiles(root, supportedDirty, deletedFiles,
-                                (file, relPath, fileId, extracted) -> applyDiskExtractedToLive(file, fileId, extracted));
-                        for (File f : supportedDirty) indexFile(f);
-                        live.rebuildInMemorySelectorLists();
-                    } finally {
-                        if (acquired) indexLock.writeLock().unlock();
+                    if (!supportedDirty.isEmpty() && indexLock.getReadHoldCount() == 0) {
+                        boolean acquired = !indexLock.isWriteLockedByCurrentThread();
+                        if (acquired) indexLock.writeLock().lock();
+                        try {
+                            disk.indexDirtyFiles(root, supportedDirty, deletedFiles,
+                                    (file, relPath, fileId, extracted) -> applyDiskExtractedToLive(file, fileId, extracted));
+                            for (File f : supportedDirty) indexFile(f);
+                            live.rebuildInMemorySelectorLists();
+                        } finally {
+                            if (acquired) indexLock.writeLock().unlock();
+                        }
                     }
+                    if (onComplete != null) scheduler.runOnUi(onComplete);
+                } catch (Throwable ignored) {
+                } finally {
+                    activeDeltaTasks.decrementAndGet();
                 }
-                if (onComplete != null) scheduler.runOnUi(onComplete);
-            } catch (Throwable ignored) {
-            }
-        });
+            });
+        } catch (Throwable t) {
+            activeDeltaTasks.decrementAndGet();
+            throw t;
+        }
     }
 
     private void ensureSegmentedStoreUnderWriteLock(@NonNull File rootDir) {

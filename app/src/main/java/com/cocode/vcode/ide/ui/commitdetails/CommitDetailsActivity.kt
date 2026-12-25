@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.ui.commitdetails
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -64,11 +66,16 @@ import com.cocode.vcode.ide.ui.dialogs.ResetCommitDialog
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity
 import com.cocode.vcode.ide.ui.git.compose.GitStatusBadge
+import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
 import com.cocode.vcode.ide.ui.git.compose.observeAsComposeState
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodeOutlinedButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
+import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 private val TabletBreakpoint = 600.dp
 private val CardShape = RoundedCornerShape(16.dp)
@@ -194,6 +201,17 @@ private fun CommitDetailsRoot(
     val author by viewModel.commitAuthor.observeAsComposeState("")
     val timestamp by viewModel.commitTimestamp.observeAsComposeState("")
     val changedFiles by viewModel.commitChanges.observeAsComposeState(emptyList())
+    val context = LocalContext.current
+    var githubCommitUrl by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(sha) {
+        if (sha.isNullOrBlank()) return@LaunchedEffect
+        ExecutorProvider.getInstance().runOnIo {
+            val remoteUrl = runCatching { viewModel.repository?.remoteUrl }.getOrNull()
+            val url = GitUiLogic.buildGitHubCommitUrl(remoteUrl, sha)
+            ExecutorProvider.getInstance().runOnMain { githubCommitUrl = url }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -233,6 +251,29 @@ private fun CommitDetailsRoot(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            val openUrl = githubCommitUrl
+            if (!openUrl.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                            }.onFailure {
+                                Toast.makeText(context, R.string.vcode_could_not_open_url, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                        contentDescription = stringResource(R.string.vcode_git_open_on_github),
+                        tint = colors.accentPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
         HorizontalDivider(thickness = 1.dp, color = colors.divider)
 

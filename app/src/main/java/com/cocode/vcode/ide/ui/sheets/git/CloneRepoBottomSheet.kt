@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +25,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -56,6 +61,8 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -64,11 +71,20 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentManager
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.data.git.GitHubAuthSessionManager
+import com.cocode.vcode.ide.data.git.GitHubAuthState
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
+import com.cocode.vcode.ide.git.core.GitCredentialStore
+import com.cocode.vcode.ide.git.github.GitHubOrgItem
+import com.cocode.vcode.ide.git.github.GitHubRepoItem
+import com.cocode.vcode.ide.git.github.GitHubRepoService
 import com.cocode.vcode.ide.git.service.GitCloneService
+import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
+import com.cocode.vcode.ide.ui.git.compose.RepoFilter
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
+import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment
 import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.utils.FileUtils
@@ -320,6 +336,13 @@ private fun CloneRepoSheetContent(
     val typography = VCodeTheme.typography
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = URL, 1 = GitHub Repos
+    var useSshClone by remember { mutableStateOf(false) }
+    val isGitHubSignedIn = remember {
+        GitHubAuthSessionManager.state.value is GitHubAuthState.LoggedIn ||
+            GitCredentialStore().hasCredentials(context)
+    }
+
     var repoUrl by remember { mutableStateOf("") }
     var projectName by remember { mutableStateOf("") }
     var hasManualProjectNameEdit by remember { mutableStateOf(false) }
@@ -329,8 +352,8 @@ private fun CloneRepoSheetContent(
     val urlFocusRequester = remember { FocusRequester() }
     val nameFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(isCloning) {
-        if (!isCloning) {
+    LaunchedEffect(isCloning, selectedTab) {
+        if (!isCloning && selectedTab == 0) {
             delay(80)
             urlFocusRequester.requestFocus()
             keyboardController?.show()
@@ -436,6 +459,78 @@ private fun CloneRepoSheetContent(
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
+
+                    if (isGitHubSignedIn) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                stringResource(R.string.vcode_github_clone_tab_url),
+                                stringResource(R.string.vcode_github_clone_tab_repos)
+                            ).forEachIndexed { index, label ->
+                                val selected = selectedTab == index
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(role = Role.Tab) { selectedTab = index },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) colors.primaryContainer else colors.bgCard,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider
+                                    ),
+                                    shadowElevation = 0.dp
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = typography.button.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    if (isGitHubSignedIn && selectedTab == 1) {
+                        GitHubRepoPickerPane(
+                            useSshClone = useSshClone,
+                            onToggleSsh = { useSshClone = it },
+                            onSelectRepo = { item ->
+                                val chosenUrl = if (useSshClone && item.sshUrl.isNotBlank()) item.sshUrl else item.cloneUrl
+                                repoUrl = chosenUrl
+                                projectName = item.name.ifBlank { deriveProjectNameFromUrl(chosenUrl) }
+                                hasManualProjectNameEdit = false
+                                repoUrlError = null
+                                projectNameError = null
+                                onStartClone(chosenUrl, projectName)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            VCodeTextButton(
+                                text = stringResource(EditorUiR.string.vcode_action_cancel),
+                                onClick = onDismiss,
+                                contentColor = colors.textSecondary
+                            )
+                        }
+                        return@Column
+                    }
 
                     if (!cloneError.isNullOrBlank()) {
                         Surface(
@@ -647,6 +742,341 @@ private val SCP_GIT_URL_REGEX = Regex("^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+:[^\\s]+$"
 private fun isValidGitUrl(url: String): Boolean {
     if (url.any { it.isWhitespace() }) return false
     return STANDARD_GIT_URL_REGEX.matches(url) || SCP_GIT_URL_REGEX.matches(url)
+}
+
+@Composable
+private fun GitHubRepoPickerPane(
+    useSshClone: Boolean,
+    onToggleSsh: (Boolean) -> Unit,
+    onSelectRepo: (GitHubRepoItem) -> Unit
+) {
+    val context = LocalContext.current
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+
+    var repos by remember { mutableStateOf<List<GitHubRepoItem>>(emptyList()) }
+    var orgs by remember { mutableStateOf<List<GitHubOrgItem>>(emptyList()) }
+    var selectedOrg by remember { mutableStateOf<String?>(null) }
+    var selectedFilter by remember { mutableStateOf(RepoFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
+    var nextPage by remember { mutableStateOf<Int?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    val loadRepos: (Int, String?) -> Unit = { page, orgLogin ->
+        if (page == 1) {
+            isLoading = true
+            errorText = null
+        } else {
+            isLoadingMore = true
+        }
+        val appCtx = context.applicationContext
+        ExecutorProvider.getInstance().runOnIo {
+            try {
+                val token = GitCredentialStore().getToken(appCtx).orEmpty()
+                val service = GitHubRepoService()
+                if (page == 1 && orgs.isEmpty()) {
+                    runCatching { service.listUserOrganizations(token) }.onSuccess { loadedOrgs ->
+                        ExecutorProvider.getInstance().runOnMain { orgs = loadedOrgs }
+                    }
+                }
+                val result = if (orgLogin.isNullOrBlank()) {
+                    service.listUserRepositories(token, page = page, perPage = 30)
+                } else {
+                    service.listOrgRepositories(token, orgLogin, page = page, perPage = 30)
+                }
+                ExecutorProvider.getInstance().runOnMain {
+                    repos = if (page == 1) result.items else repos + result.items
+                    nextPage = result.nextPage
+                    isLoading = false
+                    isLoadingMore = false
+                }
+            } catch (e: Exception) {
+                ExecutorProvider.getInstance().runOnMain {
+                    errorText = e.message
+                    isLoading = false
+                    isLoadingMore = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(selectedOrg) {
+        loadRepos(1, selectedOrg)
+    }
+
+    val filtered = remember(repos, selectedFilter, searchQuery) {
+        GitUiLogic.filterGitHubRepos(repos, selectedFilter, searchQuery)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        VCodeTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = stringResource(R.string.vcode_github_search_repos_hint),
+            singleLine = true,
+            containerColor = colors.bgCard
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                RepoFilter.ALL to R.string.vcode_github_filter_all,
+                RepoFilter.PRIVATE to R.string.vcode_github_filter_private,
+                RepoFilter.PUBLIC to R.string.vcode_github_filter_public,
+                RepoFilter.FORKS to R.string.vcode_github_filter_forks
+            ).forEach { (filter, labelRes) ->
+                val selected = selectedFilter == filter && selectedOrg == null
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            selectedOrg = null
+                            selectedFilter = filter
+                        },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (selected) colors.primaryContainer else colors.bgCard,
+                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider),
+                    shadowElevation = 0.dp
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = typography.badge.copy(fontWeight = FontWeight.Medium),
+                        color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+            orgs.forEach { org ->
+                val selected = selectedOrg == org.login
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { selectedOrg = if (selected) null else org.login },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (selected) colors.primaryContainer else colors.bgCard,
+                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary.copy(alpha = 0.45f) else colors.divider),
+                    shadowElevation = 0.dp
+                ) {
+                    Text(
+                        text = "@${org.login}",
+                        style = typography.badge.copy(fontWeight = FontWeight.Medium),
+                        color = if (selected) colors.onPrimaryContainer else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+
+        // Clone protocol selector
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                false to R.string.vcode_github_clone_protocol_https,
+                true to R.string.vcode_github_clone_protocol_ssh
+            ).forEach { (isSsh, labelRes) ->
+                val selected = useSshClone == isSsh
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onToggleSsh(isSsh) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (selected) colors.primaryContainer.copy(alpha = 0.7f) else colors.bgElevated,
+                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.divider),
+                    shadowElevation = 0.dp
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = typography.codeBadge,
+                        color = if (selected) colors.accentPrimary else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        when {
+            isLoading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accentPrimary
+                    )
+                }
+            }
+            errorText != null -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = errorText.orEmpty(),
+                        style = typography.description,
+                        color = colors.accentError,
+                        textAlign = TextAlign.Center
+                    )
+                    VCodeTonalButton(
+                        text = stringResource(R.string.vcode_github_retry),
+                        onClick = { loadRepos(1, selectedOrg) },
+                        useTextButtonTypography = true
+                    )
+                }
+            }
+            filtered.isEmpty() -> {
+                Text(
+                    text = stringResource(R.string.vcode_github_repos_empty),
+                    style = typography.description,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                )
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filtered, key = { it.id }) { item ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectRepo(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.bgCard,
+                            border = BorderStroke(1.dp, colors.divider),
+                            shadowElevation = 0.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.fullName.ifBlank { item.name },
+                                        style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (item.isPrivate) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(colors.bgElevated)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.vcode_github_filter_private),
+                                                style = typography.badge,
+                                                color = colors.accentWarning
+                                            )
+                                        }
+                                    }
+                                    if (item.isFork) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(colors.bgElevated)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.vcode_github_filter_forks),
+                                                style = typography.badge,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                                if (item.description.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = item.description,
+                                        style = typography.description,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val meta = buildString {
+                                    if (item.language.isNotBlank()) append(item.language)
+                                    if (item.stargazersCount > 0) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("\u2605 ${item.stargazersCount}")
+                                    }
+                                }
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = typography.codeSmall,
+                                        color = colors.textHint,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val next = nextPage
+                    if (next != null) {
+                        item(key = "load_more_repos") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isLoadingMore) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.accentPrimary
+                                    )
+                                } else {
+                                    VCodeTonalButton(
+                                        text = stringResource(R.string.vcode_github_load_more),
+                                        onClick = { loadRepos(next, selectedOrg) },
+                                        useTextButtonTypography = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun deriveProjectNameFromUrl(rawUrl: String): String {

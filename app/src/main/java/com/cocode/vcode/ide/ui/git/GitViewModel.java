@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -71,6 +72,7 @@ public class GitViewModel extends AndroidViewModel {
     private final MutableLiveData<String> branchNotMergedEvent = new MutableLiveData<>();
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
     private final MutableLiveData<Boolean> isLoading = new MutableLiveData<>();
+    private final AtomicInteger activeOperations = new AtomicInteger(0);
     private final MutableLiveData<Boolean> isNotRepository = new MutableLiveData<>(false);
 
     private static final String PREF_KEY_DRAFT_COMMIT_PREFIX = "git_draft_commit_msg_";
@@ -98,10 +100,30 @@ public class GitViewModel extends AndroidViewModel {
      * @param projectDir            The root directory of the project.
      * @param explicitDefaultBranch Optional branch name to use as default.
      */
+    private void beginLoading() {
+        activeOperations.incrementAndGet();
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            isLoading.setValue(true);
+        } else {
+            isLoading.postValue(true);
+        }
+    }
+
+    private void endLoading() {
+        if (activeOperations.decrementAndGet() <= 0) {
+            activeOperations.set(0);
+            isLoading.postValue(false);
+        }
+    }
+
+    boolean hasActiveOperations() {
+        return activeOperations.get() > 0;
+    }
+
     public void initRepo(File projectDir, String explicitDefaultBranch) {
         this.currentProjectDir = projectDir;
         loadDraftCommitMessage();
-        isLoading.setValue(true);
+        beginLoading();
         String fallbackBranch = (explicitDefaultBranch != null && !explicitDefaultBranch.isEmpty())
                 ? explicitDefaultBranch : resolveDefaultBranchFromPreferences();
         repository.setConfiguredDefaultBranch(fallbackBranch);
@@ -111,7 +133,6 @@ public class GitViewModel extends AndroidViewModel {
                 File gitFolder = new File(projectDir, ".git");
                 if (!gitFolder.exists()) {
                     isNotRepository.postValue(true);
-                    isLoading.postValue(false);
                     return;
                 }
                 repository.openRepository(projectDir);
@@ -121,7 +142,7 @@ public class GitViewModel extends AndroidViewModel {
             } catch (Exception e) {
                 postError("Initialization failed: " + e.getMessage());
             } finally {
-                isLoading.postValue(false);
+                endLoading();
             }
         });
     }
@@ -130,7 +151,7 @@ public class GitViewModel extends AndroidViewModel {
      * Forcefully initializes a new Git repository in the specified directory.
      */
     public void executeExplicitRepoInitialization(File projectDir) {
-        isLoading.setValue(true);
+        beginLoading();
         repository.setConfiguredDefaultBranch(resolveDefaultBranchFromPreferences());
 
         ExecutorProvider.getInstance().runOnIo(() -> {
@@ -142,7 +163,7 @@ public class GitViewModel extends AndroidViewModel {
             } catch (Exception e) {
                 postError("Failed to instantiate standard repository context layout: " + e.getMessage());
             } finally {
-                isLoading.postValue(false);
+                endLoading();
             }
         });
     }
@@ -849,11 +870,7 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     private void runAction(GitAction action, SyncMode syncMode, @Nullable Collection<String> explicitRelPaths) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            isLoading.setValue(true);
-        } else {
-            isLoading.postValue(true);
-        }
+        beginLoading();
         ExecutorProvider.getInstance().runOnIo(() -> {
             GitWorkspaceSyncHelper.PreMutationSnapshot pre = syncMode != SyncMode.NONE
                     ? GitWorkspaceSyncHelper.capturePreState(repository)
@@ -888,7 +905,7 @@ public class GitViewModel extends AndroidViewModel {
             } catch (Exception e) {
                 postError(e.getMessage());
             } finally {
-                isLoading.postValue(false);
+                endLoading();
             }
         });
     }

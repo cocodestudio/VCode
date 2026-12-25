@@ -414,6 +414,75 @@ final class GitRemoteService {
         return pullSummary + " " + pushSummary;
     }
 
+    /**
+     * Fetches {@code refs/pull/<prNumber>/head} off {@code repoLock} under {@code networkLock}
+     * and checks out the resulting local branch under {@code repoLock.writeLock()}.
+     */
+    @NonNull
+    String checkoutPullRequest(@NonNull String remoteName,
+                               int prNumber,
+                               @Nullable String localBranchName,
+                               @Nullable String pat,
+                               @Nullable String username) throws Exception {
+        if (prNumber <= 0) {
+            throw new IllegalArgumentException("Pull request number must be positive: " + prNumber);
+        }
+        String remote = remoteName.trim().isEmpty() ? "origin" : remoteName.trim();
+        String branch = (localBranchName != null && !localBranchName.trim().isEmpty())
+                ? localBranchName.trim()
+                : "pr-" + prNumber;
+        if (!Repository.isValidRefName("refs/heads/" + branch)) {
+            throw new IllegalArgumentException("Invalid local branch name: " + branch);
+        }
+
+        Repository repo;
+        String remoteUrl;
+        handle.acquireRead();
+        try {
+            handle.checkClosed();
+            repo = handle.getGit().getRepository();
+            remoteUrl = repo.getConfig().getString("remote", remote, "url");
+        } finally {
+            handle.releaseRead();
+        }
+
+        handle.acquireNetwork();
+        try {
+            if (handle.isClosed()) {
+                throw new IllegalStateException("Git repository is closed");
+            }
+            try (Git networkGit = new Git(repo)) {
+                FetchCommand cmd = networkGit.fetch()
+                        .setRemote(remote)
+                        .setRefSpecs(new RefSpec("+refs/pull/" + prNumber + "/head:refs/heads/" + branch));
+                applyAuth(cmd, remoteUrl, pat, username);
+                cmd.call();
+            }
+        } finally {
+            handle.releaseNetwork();
+        }
+
+        File workTree = handle.resolveWorkTree();
+        handle.pauseWatcher(workTree);
+        try {
+            handle.acquireWrite();
+            try {
+                handle.checkClosed();
+                handle.getGit().checkout().setName(branch).call();
+            } catch (CheckoutConflictException e) {
+                List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
+                throw new GitRepository.GitCheckoutConflictException(
+                        "Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
+            } finally {
+                handle.releaseWrite();
+            }
+            handle.notifyPostCheckout(branch);
+        } finally {
+            handle.resumeWatcherSuppressingFlush(workTree);
+        }
+        return branch;
+    }
+
     private FetchResult fetchRemoteInternal(@NonNull String remoteName,
                                             @Nullable String remoteUrl,
                                             @Nullable String pat,

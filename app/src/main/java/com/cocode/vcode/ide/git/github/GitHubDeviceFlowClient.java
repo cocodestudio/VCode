@@ -43,7 +43,7 @@ public class GitHubDeviceFlowClient {
                 conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setDoOutput(true);
 
-                byte[] bodyBytes = ("client_id=" + CLIENT_ID + "&scope=repo").getBytes(StandardCharsets.UTF_8);
+                byte[] bodyBytes = ("client_id=" + CLIENT_ID + "&scope=repo%20write%3Apublic_key%20gist").getBytes(StandardCharsets.UTF_8);
                 conn.setFixedLengthStreamingMode(bodyBytes.length);
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(bodyBytes);

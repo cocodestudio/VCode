@@ -2,7 +2,9 @@ package com.cocode.vcode.ide.ui.git
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -61,6 +63,7 @@ import com.cocode.vcode.ide.git.model.BlameResult
 import com.cocode.vcode.ide.ui.base.BaseActivity
 import com.cocode.vcode.ide.ui.commitdetails.CommitDetailsActivity
 import com.cocode.vcode.ide.ui.editor.EditorActivity
+import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.utils.DateUtils
 import com.cocode.vcode.ide.utils.ExecutorProvider
@@ -155,7 +158,9 @@ private fun GitBlameRoot(
     var isLoading by remember { mutableStateOf(true) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var blameResult by remember { mutableStateOf<BlameResult?>(null) }
+    var githubFileUrl by remember { mutableStateOf<String?>(null) }
     val horizontalScrollState = rememberScrollState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(projectPath, relPath) {
         isLoading = true
@@ -165,8 +170,10 @@ private fun GitBlameRoot(
             try {
                 repo.openRepository(File(projectPath))
                 val res = repo.getFileBlame(relPath)
+                val url = GitUiLogic.buildGitHubFileUrl(repo.remoteUrl, repo.currentBranchName, relPath)
                 ExecutorProvider.getInstance().runOnMain {
                     blameResult = res
+                    githubFileUrl = url
                     isLoading = false
                 }
             } catch (e: Exception) {
@@ -228,6 +235,29 @@ private fun GitBlameRoot(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                val url = githubFileUrl
+                if (!url.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    Toast.makeText(context, R.string.vcode_could_not_open_url, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                            contentDescription = stringResource(R.string.vcode_git_open_on_github),
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 

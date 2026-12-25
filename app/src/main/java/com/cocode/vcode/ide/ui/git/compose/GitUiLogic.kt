@@ -1,7 +1,27 @@
 package com.cocode.vcode.ide.ui.git.compose
 
+import com.cocode.vcode.ide.git.github.GitHubRepoItem
 import com.cocode.vcode.ide.git.model.CommitItem
 import com.cocode.vcode.ide.git.model.GitFileItem
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+/**
+ * Parsed owner/repository slug from a GitHub HTTPS or SSH remote URL.
+ */
+data class GitHubRepoSlug(val owner: String, val repo: String)
+
+/**
+ * Filter categories for the GitHub repository browser.
+ */
+enum class RepoFilter {
+    ALL,
+    OWNED,
+    PRIVATE,
+    PUBLIC,
+    FORKS
+}
 
 /**
  * Semantic classification for single-character or compound Git status codes.
@@ -102,4 +122,92 @@ object GitUiLogic {
     fun computeChangesBadgeCount(stagedCount: Int, unstagedCount: Int): Int {
         return (stagedCount + unstagedCount).coerceAtLeast(0)
     }
+
+    /**
+     * Parses owner and repository name strictly from GitHub HTTPS or SSH remotes.
+     * Rejects non-GitHub hosts (including spoofed prefixes like `github.com.evil.com`).
+     */
+    @JvmStatic
+    fun parseGitHubRepoSlug(remoteUrl: String?): GitHubRepoSlug? {
+        val raw = remoteUrl?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+
+        val pathPart = when {
+            raw.startsWith("git@github.com:", ignoreCase = true) ->
+                raw.substring("git@github.com:".length)
+            raw.startsWith("ssh://", ignoreCase = true) ||
+                raw.startsWith("https://", ignoreCase = true) ||
+                raw.startsWith("http://", ignoreCase = true) -> {
+                val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+                val host = uri.host?.lowercase() ?: return null
+                if (host != "github.com") return null
+                uri.path.orEmpty().trimStart('/')
+            }
+            else -> return null
+        }
+
+        val segments = pathPart.trim('/').removeSuffix(".git").split('/').filter { it.isNotBlank() }
+        if (segments.size < 2) return null
+        val owner = segments[0]
+        val repo = segments[1].removeSuffix(".git")
+        if (owner.isBlank() || repo.isBlank()) return null
+        return GitHubRepoSlug(owner, repo)
+    }
+
+    @JvmStatic
+    fun buildGitHubCommitUrl(remoteUrl: String?, commitSha: String?): String? {
+        val slug = parseGitHubRepoSlug(remoteUrl) ?: return null
+        val sha = commitSha?.trim().orEmpty()
+        if (sha.isEmpty()) return null
+        return "https://github.com/${slug.owner}/${slug.repo}/commit/$sha"
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun buildGitHubFileUrl(
+        remoteUrl: String?,
+        refName: String?,
+        relPath: String?,
+        lineNumber: Int? = null
+    ): String? {
+        val slug = parseGitHubRepoSlug(remoteUrl) ?: return null
+        val ref = refName?.trim().orEmpty().ifEmpty { "HEAD" }
+        val normalizedPath = relPath?.trim()?.replace('\\', '/')?.trimStart('/').orEmpty()
+        if (normalizedPath.isEmpty()) return null
+
+        val encodedRef = encodePathSegment(ref)
+        val encodedPath = normalizedPath.split('/')
+            .filter { it.isNotEmpty() }
+            .joinToString("/") { encodePathSegment(it) }
+        val lineAnchor = if (lineNumber != null && lineNumber > 0) "#L$lineNumber" else ""
+        return "https://github.com/${slug.owner}/${slug.repo}/blob/$encodedRef/$encodedPath$lineAnchor"
+    }
+
+    fun filterGitHubRepos(
+        repos: List<GitHubRepoItem>,
+        filter: RepoFilter,
+        query: String,
+        currentUserLogin: String? = null
+    ): List<GitHubRepoItem> {
+        val q = query.trim().lowercase()
+        val ownerFilter = currentUserLogin?.trim()?.lowercase().orEmpty()
+        return repos.filter { item ->
+            val passesFilter = when (filter) {
+                RepoFilter.ALL -> true
+                RepoFilter.OWNED -> ownerFilter.isEmpty() || item.ownerLogin.lowercase() == ownerFilter
+                RepoFilter.PRIVATE -> item.isPrivate
+                RepoFilter.PUBLIC -> !item.isPrivate
+                RepoFilter.FORKS -> item.isFork
+            }
+            if (!passesFilter) return@filter false
+            if (q.isEmpty()) return@filter true
+            item.name.lowercase().contains(q) ||
+                item.fullName.lowercase().contains(q) ||
+                item.description.lowercase().contains(q) ||
+                item.language.lowercase().contains(q)
+        }
+    }
+
+    private fun encodePathSegment(segment: String): String =
+        URLEncoder.encode(segment, StandardCharsets.UTF_8.name()).replace("+", "%20")
 }

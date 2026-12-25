@@ -41,6 +41,10 @@
             android:name=".ui.git.GitBlameActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.github.GitHubWorkspaceActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ui.git.GitActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

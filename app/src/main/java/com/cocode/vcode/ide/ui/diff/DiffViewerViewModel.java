@@ -304,6 +304,21 @@ public class DiffViewerViewModel extends AndroidViewModel {
         });
     }
 
+    public void loadRawDiff(@Nullable String rawDiff) {
+        isLoading.setValue(true);
+        errorMessage.setValue(null);
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            DiffRenderData renderData = parseUnifiedDiff(rawDiff != null ? rawDiff : "");
+            diffRenderData.postValue(renderData);
+            isBinaryFile.postValue(renderData.isBinary);
+            isTruncated.postValue(renderData.isTruncated);
+            addedLineCount.postValue(renderData.additions);
+            deletedLineCount.postValue(renderData.deletions);
+            diffContent.postValue(rawDiff != null ? rawDiff : "");
+            isLoading.postValue(false);
+        });
+    }
+
     public void loadStashDiff(String projectPath, int stashIndex) {
         if (projectPath == null || stashIndex < 0) {
             errorMessage.setValue(getApplication().getString(R.string.vcode_failed_to_load_diff));

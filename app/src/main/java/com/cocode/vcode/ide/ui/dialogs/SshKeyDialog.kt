@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -49,10 +50,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.DialogFragment
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.data.git.GitHubAuthSessionManager
+import com.cocode.vcode.ide.data.git.GitHubAuthState
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
+import com.cocode.vcode.ide.git.core.GitCredentialStore
 import com.cocode.vcode.ide.git.core.SshKeyManager
+import com.cocode.vcode.ide.git.github.GitHubRepoService
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
@@ -145,10 +151,19 @@ private fun SshKeyDialogContent(
     val typography = VCodeTheme.typography
 
     var isLoading by remember { mutableStateOf(true) }
+    var isUploading by remember { mutableStateOf(false) }
     var publicKey by remember { mutableStateOf<String?>(null) }
     var algorithm by remember { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var uploadStatus by remember { mutableStateOf<String?>(null) }
+    var uploadIsError by remember { mutableStateOf(false) }
+    val defaultTitle = remember { "VCode (${Build.MODEL ?: "Android"})" }
+    var keyTitle by remember { mutableStateOf(defaultTitle) }
+    val isGitHubSignedIn = remember {
+        GitHubAuthSessionManager.state.value is GitHubAuthState.LoggedIn ||
+            GitCredentialStore().hasCredentials(context)
+    }
 
     LaunchedEffect(reloadTrigger) {
         isLoading = true
@@ -302,6 +317,25 @@ private fun SshKeyDialogContent(
                 }
             }
 
+            if (isGitHubSignedIn && !isLoading && !publicKey.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                VCodeTextField(
+                    value = keyTitle,
+                    onValueChange = { if (!isUploading) keyTitle = it },
+                    placeholder = stringResource(R.string.vcode_ssh_key_title_label),
+                    singleLine = true,
+                    containerColor = colors.bgCard
+                )
+                if (uploadStatus != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = uploadStatus.orEmpty(),
+                        style = typography.description,
+                        color = if (uploadIsError) colors.accentError else colors.accentSuccess
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
@@ -314,6 +348,38 @@ private fun SshKeyDialogContent(
                         text = stringResource(R.string.vcode_ssh_key_regenerate),
                         onClick = onRegenerateRequested,
                         contentColor = colors.accentError
+                    )
+                }
+                if (isGitHubSignedIn && !isLoading && !publicKey.isNullOrBlank()) {
+                    VCodeTextButton(
+                        text = if (isUploading) stringResource(R.string.vcode_working)
+                        else stringResource(R.string.vcode_ssh_key_upload_github),
+                        onClick = {
+                            if (isUploading) return@VCodeTextButton
+                            val pub = publicKey.orEmpty()
+                            val title = keyTitle.trim().ifBlank { defaultTitle }
+                            isUploading = true
+                            uploadStatus = null
+                            val appCtx = context.applicationContext
+                            ExecutorProvider.getInstance().runOnIo {
+                                try {
+                                    val token = GitCredentialStore().getToken(appCtx).orEmpty()
+                                    GitHubRepoService().uploadSshKey(token, title, pub)
+                                    ExecutorProvider.getInstance().runOnMain {
+                                        isUploading = false
+                                        uploadIsError = false
+                                        uploadStatus = appCtx.getString(R.string.vcode_ssh_key_uploaded)
+                                    }
+                                } catch (e: Exception) {
+                                    ExecutorProvider.getInstance().runOnMain {
+                                        isUploading = false
+                                        uploadIsError = true
+                                        uploadStatus = e.message
+                                    }
+                                }
+                            }
+                        },
+                        contentColor = colors.accentPrimary
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))

@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.ui.git.compose
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -62,12 +64,16 @@ import com.cocode.vcode.ide.data.repository.ProjectRepository
 import com.cocode.vcode.ide.git.core.GitCredentialStore
 import com.cocode.vcode.ide.git.core.GitRepository
 import com.cocode.vcode.ide.git.github.GitHubApiClient
+import com.cocode.vcode.ide.git.github.GitHubProfile
+import com.cocode.vcode.ide.git.github.GitHubRepoService
 import com.cocode.vcode.ide.git.model.RemoteItem
 import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.GitErrorDialog
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.git.GitActivity
 import com.cocode.vcode.ide.ui.git.GitViewModel
+import com.cocode.vcode.ide.ui.github.GitHubGistsSheet
+import com.cocode.vcode.ide.ui.github.GitHubWorkspaceActivity
 import com.cocode.vcode.ide.ui.settings.components.VCodeOutlinedButton
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
@@ -142,11 +148,35 @@ fun GitRemoteScreen(
             if (hasGitHubAuth) credentialStore.getUsername(context).orEmpty() else ""
         )
     }
+    var githubProfile by remember { mutableStateOf<GitHubProfile?>(null) }
+    var isRepoStarred by remember { mutableStateOf<Boolean?>(null) }
+    var isRepoActionBusy by remember { mutableStateOf(false) }
+    var showGistsSheet by remember { mutableStateOf(false) }
 
     val refreshAuthState: () -> Unit = {
         val authed = credentialStore.hasCredentials(context)
         hasGitHubAuth = authed
         githubUsername = if (authed) credentialStore.getUsername(context).orEmpty() else ""
+        if (!authed) {
+            githubProfile = null
+            isRepoStarred = null
+        }
+    }
+
+    LaunchedEffect(hasGitHubAuth) {
+        if (!hasGitHubAuth) return@LaunchedEffect
+        val appCtx = context.applicationContext
+        ExecutorProvider.getInstance().runOnIo {
+            runCatching {
+                val token = credentialStore.getToken(appCtx).orEmpty()
+                if (token.isNotBlank()) GitHubRepoService().fetchProfile(token) else null
+            }.onSuccess { loaded ->
+                if (loaded != null) {
+                    GitHubAuthSessionManager.updateCachedProfile(loaded)
+                    ExecutorProvider.getInstance().runOnMain { githubProfile = loaded }
+                }
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -457,14 +487,128 @@ fun GitRemoteScreen(
         GitUiLogic.isOpenableRemoteUrl(remoteUrl)
     }
 
+    val githubSlug = remember(remoteUrl) { GitUiLogic.parseGitHubRepoSlug(remoteUrl) }
+
+    LaunchedEffect(hasGitHubAuth, githubSlug) {
+        if (!hasGitHubAuth || githubSlug == null) {
+            isRepoStarred = null
+            return@LaunchedEffect
+        }
+        val appCtx = context.applicationContext
+        ExecutorProvider.getInstance().runOnIo {
+            val starred = runCatching {
+                val token = credentialStore.getToken(appCtx).orEmpty()
+                if (token.isNotBlank()) {
+                    GitHubRepoService().isRepositoryStarred(token, githubSlug.owner, githubSlug.repo)
+                } else null
+            }.getOrNull()
+            ExecutorProvider.getInstance().runOnMain { isRepoStarred = starred }
+        }
+    }
+
     val accountAndConfig: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GitHubAccountCard(
                 isLinked = hasGitHubAuth,
                 username = githubUsername,
+                profile = githubProfile,
+                githubSlug = githubSlug,
+                isStarred = isRepoStarred,
+                repoActionBusy = isRepoActionBusy,
                 enabled = !isSyncing,
                 onLinkClick = openGitHubLogin,
-                onDisconnectClick = confirmDisconnectGitHub
+                onDisconnectClick = confirmDisconnectGitHub,
+                onOpenGists = { showGistsSheet = true },
+                onCopyHttps = {
+                    if (githubSlug != null) {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cb?.setPrimaryClip(ClipData.newPlainText("HTTPS URL", "https://github.com/${githubSlug.owner}/${githubSlug.repo}.git"))
+                        Toast.makeText(context, R.string.vcode_github_url_copied, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onCopySsh = {
+                    if (githubSlug != null) {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cb?.setPrimaryClip(ClipData.newPlainText("SSH URL", "git@github.com:${githubSlug.owner}/${githubSlug.repo}.git"))
+                        Toast.makeText(context, R.string.vcode_github_url_copied, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onOpenCollaboration = {
+                    if (githubSlug != null) {
+                        context.startActivity(
+                            GitHubWorkspaceActivity.newIntent(
+                                context = context,
+                                projectPath = projectPath,
+                                owner = githubSlug.owner,
+                                repo = githubSlug.repo,
+                                remoteName = selectedRemoteName,
+                                currentBranch = targetBranch.ifBlank { currentBranch.ifBlank { "main" } }
+                            )
+                        )
+                    }
+                },
+                onToggleStar = {
+                    if (githubSlug != null && !isRepoActionBusy) {
+                        val targetStar = !(isRepoStarred ?: false)
+                        isRepoActionBusy = true
+                        val appCtx = context.applicationContext
+                        ExecutorProvider.getInstance().runOnIo {
+                            runCatching {
+                                val token = credentialStore.getToken(appCtx).orEmpty()
+                                GitHubRepoService().setRepositoryStarred(token, githubSlug.owner, githubSlug.repo, targetStar)
+                            }.onSuccess {
+                                ExecutorProvider.getInstance().runOnMain {
+                                    isRepoStarred = targetStar
+                                    isRepoActionBusy = false
+                                }
+                            }.onFailure { err ->
+                                ExecutorProvider.getInstance().runOnMain {
+                                    isRepoActionBusy = false
+                                    Toast.makeText(appCtx, err.message.orEmpty(), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                },
+                onForkRepo = {
+                    if (githubSlug != null && !isRepoActionBusy) {
+                        val confirm = ConfirmDialogConfig(
+                            "fork_github_repo_confirm",
+                            context.getString(R.string.vcode_github_fork_confirm_title),
+                            context.getString(R.string.vcode_github_fork_confirm_desc, "${githubSlug.owner}/${githubSlug.repo}"),
+                            context.getString(R.string.vcode_github_fork),
+                            context.getString(EditorUiR.string.vcode_action_cancel),
+                            false,
+                            R.drawable.ic_code_branch
+                        )
+                        UnifiedConfirmDialog.newInstance(confirm)
+                            .setOnConfirmListener {
+                                isRepoActionBusy = true
+                                val appCtx = context.applicationContext
+                                ExecutorProvider.getInstance().runOnIo {
+                                    runCatching {
+                                        val token = credentialStore.getToken(appCtx).orEmpty()
+                                        GitHubRepoService().forkRepository(token, githubSlug.owner, githubSlug.repo)
+                                    }.onSuccess { forked ->
+                                        ExecutorProvider.getInstance().runOnMain {
+                                            isRepoActionBusy = false
+                                            Toast.makeText(
+                                                appCtx,
+                                                appCtx.getString(R.string.vcode_github_forked_success, forked.fullName),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }.onFailure { err ->
+                                        ExecutorProvider.getInstance().runOnMain {
+                                            isRepoActionBusy = false
+                                            Toast.makeText(appCtx, err.message.orEmpty(), Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            }
+                            .show(fragmentManager, "UnifiedConfirmDialog")
+                    }
+                }
             )
             RemotesCrudCard(
                 remotes = remotes,
@@ -767,18 +911,36 @@ fun GitRemoteScreen(
             }
         }
     }
+
+    if (showGistsSheet) {
+        GitHubGistsSheet(
+            projectPath = projectPath,
+            onDismiss = { showGistsSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun GitHubAccountCard(
     isLinked: Boolean,
     username: String,
+    profile: GitHubProfile?,
+    githubSlug: GitHubRepoSlug?,
+    isStarred: Boolean?,
+    repoActionBusy: Boolean,
     enabled: Boolean,
     onLinkClick: () -> Unit,
-    onDisconnectClick: () -> Unit
+    onDisconnectClick: () -> Unit,
+    onOpenGists: () -> Unit,
+    onCopyHttps: () -> Unit,
+    onCopySsh: () -> Unit,
+    onOpenCollaboration: () -> Unit,
+    onToggleStar: () -> Unit,
+    onForkRepo: () -> Unit
 ) {
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
+    val displayName = profile?.login?.ifBlank { username } ?: username
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -787,58 +949,177 @@ private fun GitHubAccountCard(
         border = BorderStroke(1.dp, colors.divider),
         tonalElevation = 0.dp
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_github),
-                contentDescription = null,
-                tint = colors.textPrimary,
-                modifier = Modifier.size(28.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.vcode_github_account),
-                    style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isLinked) username.ifBlank { stringResource(R.string.vcode_git_connected_badge) }
-                    else stringResource(R.string.vcode_git_not_connected),
-                    style = typography.description,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            if (isLinked) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onDisconnectClick),
-                    contentAlignment = Alignment.Center
-                ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isLinked && displayName.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = displayName.first().uppercaseChar().toString(),
+                            style = typography.button.copy(fontWeight = FontWeight.Bold),
+                            color = colors.onPrimaryContainer
+                        )
+                    }
+                } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_right_from_bracket),
-                        contentDescription = stringResource(R.string.vcode_git_disconnect_account),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
+                        painter = painterResource(id = R.drawable.ic_github),
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
-            } else {
-                VCodeTonalButton(
-                    text = stringResource(R.string.vcode_git_link_github_cta),
-                    onClick = onLinkClick,
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isLinked && displayName.isNotBlank()) "@$displayName"
+                        else stringResource(R.string.vcode_github_account),
+                        style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            isLinked && profile != null -> stringResource(
+                                R.string.vcode_github_repo_counts,
+                                profile.publicRepos,
+                                profile.totalPrivateRepos
+                            )
+                            isLinked -> stringResource(R.string.vcode_git_connected_badge)
+                            else -> stringResource(R.string.vcode_git_not_connected)
+                        },
+                        style = typography.description,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                if (isLinked) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = enabled, role = Role.Button, onClick = onDisconnectClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_right_from_bracket),
+                            contentDescription = stringResource(R.string.vcode_git_disconnect_account),
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    VCodeTonalButton(
+                        text = stringResource(R.string.vcode_git_link_github_cta),
+                        onClick = onLinkClick,
+                        enabled = enabled,
+                        useTextButtonTypography = true
+                    )
+                }
+            }
+
+            if (isLinked && profile != null && (profile.scopes.isNotEmpty() || (profile.rateLimitRemaining != null && profile.rateLimitLimit != null))) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    profile.scopes.take(3).forEach { scope ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.bgElevated)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = scope,
+                                style = typography.codeBadge,
+                                color = colors.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (profile.rateLimitRemaining != null && profile.rateLimitLimit != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.vcode_github_rate_limit,
+                                profile.rateLimitRemaining,
+                                profile.rateLimitLimit
+                            ),
+                            style = typography.codeSmall,
+                            color = colors.textHint,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (githubSlug != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GitHeaderTextAction(
+                        text = stringResource(R.string.vcode_github_copy_https),
+                        onClick = onCopyHttps,
+                        contentColor = colors.textSecondary
+                    )
+                    GitHeaderTextAction(
+                        text = stringResource(R.string.vcode_github_copy_ssh),
+                        onClick = onCopySsh,
+                        contentColor = colors.textSecondary
+                    )
+                    if (isLinked) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        GitHeaderTextAction(
+                            text = stringResource(
+                                if (isStarred == true) R.string.vcode_github_unstar
+                                else R.string.vcode_github_star
+                            ),
+                            onClick = { if (!repoActionBusy) onToggleStar() },
+                            contentColor = colors.accentWarning
+                        )
+                        GitHeaderTextAction(
+                            text = stringResource(R.string.vcode_github_fork),
+                            onClick = { if (!repoActionBusy) onForkRepo() },
+                            contentColor = colors.accentPrimary
+                        )
+                    }
+                }
+                if (isLinked) {
+                    VCodeTonalButton(
+                        text = stringResource(R.string.vcode_github_hub_btn),
+                        onClick = onOpenCollaboration,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            if (isLinked) {
+                VCodeOutlinedButton(
+                    text = stringResource(R.string.vcode_github_gists_btn),
+                    onClick = onOpenGists,
                     enabled = enabled,
-                    useTextButtonTypography = true
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

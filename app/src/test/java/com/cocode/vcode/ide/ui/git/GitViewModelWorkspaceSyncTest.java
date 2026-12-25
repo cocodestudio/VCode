@@ -8,10 +8,11 @@ import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
-import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
 
@@ -31,6 +32,9 @@ import java.io.File;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -67,6 +71,8 @@ public class GitViewModelWorkspaceSyncTest {
 
     @After
     public void tearDown() {
+        drainIoAndIndexExecutors();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         if (activeEditor != null) {
             activeEditor.unregisterActiveEditor();
             activeEditor = null;
@@ -74,6 +80,7 @@ public class GitViewModelWorkspaceSyncTest {
         closeAllOpenDocuments();
         WorkspaceIndex.getInstance().clear();
         WorkspaceIndexService.getInstance().clear();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
     }
 
     @Test
@@ -432,37 +439,45 @@ public class GitViewModelWorkspaceSyncTest {
         pumpGitAndIndexTasks();
     }
 
+    private void drainIoAndIndexExecutors() {
+        CountDownLatch ioLatch = new CountDownLatch(1);
+        ExecutorProvider.getInstance().runOnIo(ioLatch::countDown);
+        try {
+            ioLatch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        CountDownLatch indexLatch = new CountDownLatch(1);
+        IdeScheduler.getInstance().runOnIndex(indexLatch::countDown);
+        try {
+            indexLatch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void pumpGitAndIndexTasks() {
-        for (int round = 0; round < 3; round++) {
-            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-            com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnIo(latch::countDown);
-            try {
-                latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-            }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (System.nanoTime() < deadline) {
             ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+            if (!gitViewModel.hasActiveOperations()
+                    && !WorkspaceIndexService.getInstance().isIndexing()) {
+                CountDownLatch indexLatch = new CountDownLatch(1);
+                IdeScheduler.getInstance().runOnIndex(indexLatch::countDown);
+                try {
+                    indexLatch.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+                if (!gitViewModel.hasActiveOperations()
+                        && !WorkspaceIndexService.getInstance().isIndexing()) {
+                    return;
+                }
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
         }
-        for (int i = 0; i < 100; i++) {
-            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-            try {
-                Thread.sleep(20);
-            } catch (InterruptedException ignored) {
-            }
-            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-            Boolean loading = gitViewModel.getIsLoading().getValue();
-            if (i > 12 && (loading == null || !loading) && !WorkspaceIndexService.getInstance().isIndexing()) {
-                break;
-            }
-        }
-        for (int round = 0; round < 2; round++) {
-            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-            com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnIo(latch::countDown);
-            try {
-                latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-            }
-            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        }
+        throw new AssertionError("Timed out waiting for GitViewModel and WorkspaceIndex to become idle");
     }
 
     private static boolean hasProjectSymbol(String name) {

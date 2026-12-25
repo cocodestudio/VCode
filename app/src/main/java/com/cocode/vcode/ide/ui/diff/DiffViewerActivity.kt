@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.ui.diff
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -39,6 +40,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,15 +66,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
+import com.cocode.vcode.ide.git.core.GitRepository
 import com.cocode.vcode.ide.git.model.GitFileItem
 import com.cocode.vcode.ide.ui.base.BaseActivity
 import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.editor.EditorActivity
 import com.cocode.vcode.ide.ui.git.GitBlameActivity
+import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
 import com.cocode.vcode.ide.ui.git.compose.observeAsComposeState
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.sheets.git.FileHistoryBottomSheet
+import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import kotlinx.coroutines.launch
 import java.io.File
@@ -99,6 +104,8 @@ class DiffViewerActivity : BaseActivity() {
         val oldRef = intent.getStringExtra(EXTRA_OLD_REF)
         val newRef = intent.getStringExtra(EXTRA_NEW_REF)
         val stashIndex = intent.getIntExtra(EXTRA_STASH_INDEX, -1)
+        val rawDiff = intent.getStringExtra(EXTRA_RAW_DIFF)
+        val rawSubtitle = intent.getStringExtra(EXTRA_SUBTITLE)
 
         viewModel = ViewModelProvider(this)[DiffViewerViewModel::class.java]
         viewModel.errorMessage.observe(this) { err ->
@@ -112,18 +119,19 @@ class DiffViewerActivity : BaseActivity() {
             }
         }
 
-        val isWorkingTreeDiff = stashIndex < 0 && commitSha.isNullOrBlank() && oldRef.isNullOrBlank() && newRef.isNullOrBlank() && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()
-        val canInspectFileHistory = stashIndex < 0 && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()
+        val isRawDiffMode = rawDiff != null
+        val isWorkingTreeDiff = !isRawDiffMode && stashIndex < 0 && commitSha.isNullOrBlank() && oldRef.isNullOrBlank() && newRef.isNullOrBlank() && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()
+        val canInspectFileHistory = !isRawDiffMode && stashIndex < 0 && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()
 
         if (savedInstanceState == null) {
-            if (stashIndex >= 0) {
-                viewModel.loadStashDiff(projectPath, stashIndex)
-            } else {
-                viewModel.loadDiff(projectPath, filePath, isStaged, commitSha, oldRef, newRef)
+            when {
+                isRawDiffMode -> viewModel.loadRawDiff(rawDiff)
+                stashIndex >= 0 -> viewModel.loadStashDiff(projectPath, stashIndex)
+                else -> viewModel.loadDiff(projectPath, filePath, isStaged, commitSha, oldRef, newRef)
             }
         }
 
-        val targetFile = if (stashIndex < 0 && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
+        val targetFile = if (!isRawDiffMode && stashIndex < 0 && !projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
             File(projectPath, filePath)
         } else null
         val canOpenInEditor = targetFile != null && targetFile.exists()
@@ -134,6 +142,7 @@ class DiffViewerActivity : BaseActivity() {
             else -> filePath.orEmpty()
         }
         val subtitle = when {
+            !rawSubtitle.isNullOrBlank() -> rawSubtitle
             stashIndex >= 0 -> getString(R.string.vcode_git_stash_preview_diff)
             !oldRef.isNullOrBlank() && !newRef.isNullOrBlank() -> {
                 val shortOld = oldRef.removePrefix("refs/heads/")
@@ -149,6 +158,24 @@ class DiffViewerActivity : BaseActivity() {
         setContent {
             VCodeTheme {
                 var showFileHistory by remember { mutableStateOf(false) }
+                var githubFileUrl by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(projectPath, filePath, commitSha) {
+                    if (stashIndex >= 0 || projectPath.isNullOrBlank() || filePath.isNullOrBlank()) return@LaunchedEffect
+                    ExecutorProvider.getInstance().runOnIo {
+                        val repo = GitRepository()
+                        val url = try {
+                            repo.openRepository(File(projectPath))
+                            val ref = if (!commitSha.isNullOrBlank()) commitSha else repo.currentBranchName
+                            GitUiLogic.buildGitHubFileUrl(repo.remoteUrl, ref, filePath)
+                        } catch (_: Exception) {
+                            null
+                        } finally {
+                            repo.close()
+                        }
+                        ExecutorProvider.getInstance().runOnMain { githubFileUrl = url }
+                    }
+                }
 
                 DiffViewerRoot(
                     viewModel = viewModel,
@@ -158,7 +185,18 @@ class DiffViewerActivity : BaseActivity() {
                     isWorkingTreeDiff = isWorkingTreeDiff,
                     isStagedDiff = isStaged,
                     canInspectFile = canInspectFileHistory,
+                    githubFileUrl = githubFileUrl,
                     onBackClick = { finish() },
+                    onOpenOnGitHub = {
+                        val url = githubFileUrl
+                        if (!url.isNullOrBlank()) {
+                            runCatching {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }.onFailure {
+                                Toast.makeText(this, R.string.vcode_could_not_open_url, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
                     onOpenFileHistory = { showFileHistory = true },
                     onOpenBlame = {
                         if (!projectPath.isNullOrBlank() && !filePath.isNullOrBlank()) {
@@ -222,6 +260,23 @@ class DiffViewerActivity : BaseActivity() {
         const val EXTRA_OLD_REF = "extra_old_ref"
         const val EXTRA_NEW_REF = "extra_new_ref"
         const val EXTRA_STASH_INDEX = "extra_stash_index"
+        const val EXTRA_RAW_DIFF = "extra_raw_diff"
+        const val EXTRA_SUBTITLE = "extra_subtitle"
+
+        @JvmStatic
+        fun newRawDiffIntent(
+            context: Context,
+            filePath: String,
+            subtitle: String,
+            rawPatch: String
+        ): Intent {
+            return Intent(context, DiffViewerActivity::class.java).apply {
+                putExtra(EXTRA_FILE_PATH, filePath)
+                putExtra(EXTRA_FILE_NAME, File(filePath).name)
+                putExtra(EXTRA_SUBTITLE, subtitle)
+                putExtra(EXTRA_RAW_DIFF, rawPatch)
+            }
+        }
 
         @JvmStatic
         fun newStashIntent(context: Context, projectPath: String?, stashIndex: Int): Intent {
@@ -281,7 +336,9 @@ private fun DiffViewerRoot(
     isWorkingTreeDiff: Boolean,
     isStagedDiff: Boolean,
     canInspectFile: Boolean,
+    githubFileUrl: String?,
     onBackClick: () -> Unit,
+    onOpenOnGitHub: () -> Unit,
     onOpenFileHistory: () -> Unit,
     onOpenBlame: () -> Unit,
     onStageHunk: (Int) -> Unit,
@@ -430,6 +487,23 @@ private fun DiffViewerRoot(
                             painter = painterResource(id = EditorUiR.drawable.ic_file_lines),
                             contentDescription = stringResource(R.string.vcode_git_blame),
                             tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (!githubFileUrl.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onOpenOnGitHub),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                            contentDescription = stringResource(R.string.vcode_git_open_on_github),
+                            tint = colors.accentPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                     }

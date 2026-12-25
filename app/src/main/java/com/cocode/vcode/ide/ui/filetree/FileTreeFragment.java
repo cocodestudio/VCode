@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.ui.filetree;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.InputDevice;
@@ -38,18 +39,23 @@ import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
+import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
 import com.cocode.vcode.ide.ui.git.GitBlameActivity;
+import com.cocode.vcode.ide.ui.git.compose.GitUiLogic;
+import com.cocode.vcode.ide.ui.github.ShareGistDialogFragment;
 import com.cocode.vcode.ide.ui.sheets.git.FileHistoryDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.views.CustomPopupMenu;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -382,6 +388,14 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             addFindInFilesPopupItem(popup, file, node);
             addGitContextPopupItems(popup, file);
 
+            if (!file.isDirectory() && new GitCredentialStore().hasCredentials(requireContext())) {
+                popup.addItem(
+                        R.drawable.ic_github,
+                        getString(R.string.vcode_github_gists_new),
+                        () -> shareFileAsGist(file)
+                );
+            }
+
             if (!file.isDirectory()) {
                 popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages), () -> {
                     List<LspLocation> usages = WorkspaceIndex.getInstance().findFileUsages(file.getName());
@@ -485,6 +499,11 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                             )
                     )
             );
+            popup.addItem(
+                    com.cocode.vcode.ide.editor.ui.R.drawable.ic_globe,
+                    getString(R.string.vcode_git_open_on_github),
+                    () -> openFileOnGitHub(projectRoot, relPath)
+            );
         }
 
         if (!file.isDirectory() && status != null) {
@@ -532,6 +551,87 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                     })
             );
         }
+    }
+
+    private static final long MAX_GIST_SHARE_BYTES = 512L * 1024L;
+
+    private void shareFileAsGist(File file) {
+        if (file == null || !file.isFile()) {
+            return;
+        }
+        if (file.length() > MAX_GIST_SHARE_BYTES) {
+            Toast.makeText(requireContext(), R.string.vcode_github_gist_too_large_error, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            byte[] bytes;
+            try (FileInputStream in = new FileInputStream(file)) {
+                int len = (int) file.length();
+                bytes = new byte[Math.max(0, len)];
+                int offset = 0;
+                while (offset < bytes.length) {
+                    int read = in.read(bytes, offset, bytes.length - offset);
+                    if (read < 0) break;
+                    offset += read;
+                }
+                if (offset < bytes.length) {
+                    byte[] trimmed = new byte[offset];
+                    System.arraycopy(bytes, 0, trimmed, 0, offset);
+                    bytes = trimmed;
+                }
+            } catch (Exception e) {
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(), e.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
+            int probeLen = Math.min(bytes.length, 8192);
+            for (int i = 0; i < probeLen; i++) {
+                if (bytes[i] == 0) {
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        if (isAdded()) {
+                            Toast.makeText(requireContext(), R.string.vcode_github_gist_binary_error, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
+                }
+            }
+            String content = new String(bytes, StandardCharsets.UTF_8);
+            ExecutorProvider.getInstance().runOnMain(() -> {
+                if (isAdded()) {
+                    ShareGistDialogFragment.show(getChildFragmentManager(), file.getName(), content);
+                }
+            });
+        });
+    }
+
+    private void openFileOnGitHub(File projectRoot, String relPath) {
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            GitRepository repo = new GitRepository();
+            String url = null;
+            try {
+                repo.openRepository(projectRoot);
+                url = GitUiLogic.buildGitHubFileUrl(repo.getRemoteUrl(), repo.getCurrentBranchName(), relPath);
+            } catch (Exception ignored) {
+            } finally {
+                repo.close();
+            }
+            final String resolvedUrl = url;
+            ExecutorProvider.getInstance().runOnMain(() -> {
+                if (!isAdded()) return;
+                if (resolvedUrl == null || resolvedUrl.isEmpty()) {
+                    Toast.makeText(requireContext(), R.string.vcode_no_remote_url_configured, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(resolvedUrl)));
+                } catch (Exception e) {
+                    Toast.makeText(requireContext(), R.string.vcode_could_not_open_url, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void runGitFileAction(File projectRoot, GitFileOperation op) {

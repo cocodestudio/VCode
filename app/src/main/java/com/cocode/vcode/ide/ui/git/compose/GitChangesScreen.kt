@@ -45,10 +45,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentManager
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.git.core.GitCredentialStore
 import com.cocode.vcode.ide.git.model.GitFileItem
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity
 import com.cocode.vcode.ide.ui.git.GitViewModel
+import com.cocode.vcode.ide.ui.github.IssueLinkPickerSheet
 import com.cocode.vcode.ide.ui.settings.components.VCodeCheckbox
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
@@ -169,6 +171,14 @@ fun GitChangesScreen(
 
     val hasAnyFiles = stagedFiles.isNotEmpty() || unstagedFiles.isNotEmpty()
     val canCommit = GitUiLogic.canSubmitCommit(commitMessage, stagedFiles.size, isAmend)
+    var showIssuePicker by remember { mutableStateOf(false) }
+    val githubSlug = remember(projectPath) {
+        val remoteUrl = runCatching { viewModel.repository?.remoteUrl }.getOrNull()
+        GitUiLogic.parseGitHubRepoSlug(remoteUrl)
+    }
+    val canLinkIssue = remember(context, githubSlug) {
+        githubSlug != null && GitCredentialStore().hasCredentials(context)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -232,6 +242,7 @@ fun GitChangesScreen(
                     canCommit = canCommit,
                     onCommitClick = submitCommit,
                     isTwoPane = true,
+                    onLinkIssueClick = if (canLinkIssue) ({ showIssuePicker = true }) else null,
                     modifier = Modifier
                         .weight(0.44f)
                         .fillMaxHeight()
@@ -292,9 +303,24 @@ fun GitChangesScreen(
                     canCommit = canCommit,
                     onCommitClick = submitCommit,
                     isTwoPane = false,
+                    onLinkIssueClick = if (canLinkIssue) ({ showIssuePicker = true }) else null,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
+
+        if (showIssuePicker && githubSlug != null) {
+            IssueLinkPickerSheet(
+                owner = githubSlug.owner,
+                repo = githubSlug.repo,
+                onSelectIssue = { issue ->
+                    val prefix = if (commitMessage.isBlank() || commitMessage.endsWith(" ") || commitMessage.endsWith("\n")) "" else " "
+                    val updated = "${commitMessage}${prefix}Fixes #${issue.number}"
+                    commitMessage = updated
+                    viewModel.setDraftCommitMessage(updated)
+                },
+                onDismiss = { showIssuePicker = false }
+            )
         }
     }
 }
@@ -507,6 +533,7 @@ private fun CommitComposerDock(
     canCommit: Boolean,
     onCommitClick: () -> Unit,
     isTwoPane: Boolean,
+    onLinkIssueClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = VCodeTheme.colors
@@ -554,22 +581,35 @@ private fun CommitComposerDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 40.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Checkbox) { onAmendChange(!isAmend) },
+                .defaultMinSize(minHeight = 40.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            VCodeCheckbox(
-                checked = isAmend,
-                onCheckedChange = onAmendChange
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            Text(
-                text = stringResource(R.string.vcode_amend_last_commit),
-                style = typography.description,
-                color = colors.textSecondary,
-                maxLines = 1
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Checkbox) { onAmendChange(!isAmend) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VCodeCheckbox(
+                    checked = isAmend,
+                    onCheckedChange = onAmendChange
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(
+                    text = stringResource(R.string.vcode_amend_last_commit),
+                    style = typography.description,
+                    color = colors.textSecondary,
+                    maxLines = 1
+                )
+            }
+            if (onLinkIssueClick != null) {
+                GitHeaderTextAction(
+                    text = stringResource(R.string.vcode_github_issue_ref_btn),
+                    onClick = onLinkIssueClick,
+                    contentColor = colors.accentPrimary
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))

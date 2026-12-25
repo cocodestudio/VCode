@@ -13,6 +13,8 @@ import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler
 import com.cocode.vcode.ide.git.core.GitCredentialStore
 import com.cocode.vcode.ide.git.github.GitHubApiClient
 import com.cocode.vcode.ide.git.github.GitHubDeviceFlowClient
+import com.cocode.vcode.ide.git.github.GitHubProfile
+import com.cocode.vcode.ide.git.github.GitHubRepoService
 import com.cocode.vcode.ide.ui.git.GitHubAuthNotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +42,10 @@ sealed interface GitHubAuthState {
         val isCheckingNow: Boolean = false
     ) : GitHubAuthState
 
-    data class LoggedIn(val username: String) : GitHubAuthState
+    data class LoggedIn(
+        val username: String,
+        val profile: GitHubProfile? = null
+    ) : GitHubAuthState
 }
 
 /**
@@ -237,6 +242,54 @@ object GitHubAuthSessionManager {
         clearPendingSession(appContext)
         GitHubAuthNotificationHelper.cancelNotification(appContext)
         _state.value = GitHubAuthState.LoggedOut()
+    }
+
+    @JvmStatic
+    fun signInWithPat(
+        context: Context,
+        rawToken: String,
+        onResult: (success: Boolean, errorMessage: String?) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        val token = rawToken.trim()
+        if (token.isEmpty()) {
+            onResult(false, appContext.getString(R.string.vcode_github_pat_empty_error))
+            return
+        }
+        IdeScheduler.getInstance().runOnIo {
+            try {
+                val profile = GitHubRepoService().fetchProfile(token)
+                val username = profile.login.ifBlank { "GitHub User" }
+                val store = GitCredentialStore()
+                store.saveToken(appContext, token)
+                store.saveUsername(appContext, username)
+                clearPendingSession(appContext)
+                GitHubAuthNotificationHelper.cancelNotification(appContext)
+                _state.value = GitHubAuthState.LoggedIn(username, profile)
+                completionListeners.forEach { listener ->
+                    listener.onAuthCompleted(username, token)
+                }
+                IdeScheduler.getInstance().runOnUi {
+                    onResult(true, null)
+                }
+            } catch (e: Exception) {
+                val safeMessage = e.message
+                    ?.replace(token, "[redacted]")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: appContext.getString(R.string.vcode_github_auth_error_title)
+                IdeScheduler.getInstance().runOnUi {
+                    onResult(false, safeMessage)
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun updateCachedProfile(profile: GitHubProfile) {
+        val current = _state.value
+        if (current is GitHubAuthState.LoggedIn) {
+            _state.value = current.copy(username = profile.login.ifBlank { current.username }, profile = profile)
+        }
     }
 
     @JvmStatic
