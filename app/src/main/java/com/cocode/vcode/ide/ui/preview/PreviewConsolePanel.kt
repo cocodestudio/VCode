@@ -162,7 +162,7 @@ fun PreviewConsolePanel(
                 )
                 if (!isTabletSidePane) {
                     PanelIconButton(
-                        iconRes = if (isExpandedTall) EditorUiR.drawable.ic_chevron_down else R.drawable.ic_arrow_right,
+                        iconRes = if (isExpandedTall) EditorUiR.drawable.ic_chevron_down else R.drawable.ic_expand,
                         contentDescription = stringResource(R.string.vcode_preview_console_expand),
                         tint = colors.textSecondary,
                         onClick = onToggleExpand
