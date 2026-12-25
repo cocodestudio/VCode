@@ -112,6 +112,59 @@ public class GitIntelligenceFeaturesTest {
     }
 
     @Test
+    public void graphLayoutEngine_sixCommitMergeTopologyHasNoStrayStubsAndCleanCollapse() {
+        CommitItem merge = new CommitItem("aad2b5a", "aad2b5a", "Merge branch", "A", "now", Arrays.asList("52cee40", "dfece4b"));
+        CommitItem c2 = new CommitItem("52cee40", "52cee40", "Main 2", "A", "now", Collections.singletonList("c58bf3d"));
+        CommitItem c1 = new CommitItem("c58bf3d", "c58bf3d", "Main 1", "A", "now", Collections.singletonList("4d88ab7"));
+        CommitItem branch = new CommitItem("dfece4b", "dfece4b", "Branch commit", "B", "now", Collections.singletonList("4d88ab7"));
+        CommitItem base = new CommitItem("4d88ab7", "4d88ab7", "Base", "A", "now", Collections.singletonList("e457e93"));
+        CommitItem root = new CommitItem("e457e93", "e457e93", "Initial", "A", "now", Collections.emptyList());
+
+        List<CommitGraphRow> rows = GitGraphLayoutEngine.computeLayout(
+                Arrays.asList(merge, c2, c1, branch, base, root));
+        assertEquals(6, rows.size());
+
+        // Row 0 (HEAD merge): no active lanes before -> zero stray top-half stubs.
+        CommitGraphRow r0 = rows.get(0);
+        assertEquals(0, r0.getLane());
+        assertTrue(r0.isMerge());
+        assertTrue(r0.getActiveLanesBefore().isEmpty());
+        assertEquals(2, r0.getActiveLanesAfter().size());
+        assertTrue(r0.getActiveLanesAfter().get(0) >= 0);
+        assertTrue(r0.getActiveLanesAfter().get(1) >= 0);
+        assertTrue(r0.getEdges().stream().anyMatch(e -> !e.isIncoming() && e.isMergeEdge() && e.getFromLane() == 0 && e.getToLane() == 1));
+
+        // Rows 1 & 2 stay on lane 0 with lane 1 passing through.
+        for (int i = 1; i <= 2; i++) {
+            CommitGraphRow r = rows.get(i);
+            assertEquals(0, r.getLane());
+            assertEquals(2, r.getActiveLanesBefore().size());
+            assertEquals(2, r.getActiveLanesAfter().size());
+            assertTrue(r.getActiveLanesBefore().get(0) >= 0 && r.getActiveLanesBefore().get(1) >= 0);
+            assertTrue(r.getActiveLanesAfter().get(0) >= 0 && r.getActiveLanesAfter().get(1) >= 0);
+        }
+
+        // Row 3 (branch commit on lane 1) collapses back into lane 0.
+        CommitGraphRow r3 = rows.get(3);
+        assertEquals(1, r3.getLane());
+        assertEquals(2, r3.getActiveLanesBefore().size());
+        assertEquals(1, r3.getActiveLanesAfter().size());
+        assertTrue(r3.getActiveLanesAfter().get(0) >= 0);
+        assertTrue(r3.getEdges().stream().anyMatch(e -> !e.isIncoming() && e.getFromLane() == 1 && e.getToLane() == 0));
+
+        // Rows 4 & 5 stay strictly on lane 0; root ends with no active lanes after.
+        CommitGraphRow r4 = rows.get(4);
+        assertEquals(0, r4.getLane());
+        assertEquals(1, r4.getActiveLanesBefore().size());
+        assertEquals(1, r4.getActiveLanesAfter().size());
+
+        CommitGraphRow r5 = rows.get(5);
+        assertEquals(0, r5.getLane());
+        assertEquals(1, r5.getActiveLanesBefore().size());
+        assertTrue(r5.getActiveLanesAfter().isEmpty());
+    }
+
+    @Test
     public void hunkService_stageSingleHunkLeavesSecondHunkUnstaged() throws Exception {
         GitRepository repo = createRepo("hunk-stage-repo");
         try {

@@ -72,11 +72,11 @@ public final class GitGraphLayoutEngine {
 
             List<GraphEdge> edges = new ArrayList<>();
 
-            // Incoming branch lines that also pointed to this commit collapse into commitLane.
+            // Incoming branch lines that also pointed to this commit collapse into commitLane in the top half.
             for (int dupLane : duplicateLanes) {
                 LaneSlot dupSlot = activeSlots.get(dupLane);
                 int dupColor = dupSlot != null ? dupSlot.colorIndex : commitColor;
-                edges.add(new GraphEdge(dupLane, commitLane, dupColor, true));
+                edges.add(new GraphEdge(dupLane, commitLane, dupColor, true, true));
                 activeSlots.set(dupLane, null);
             }
 

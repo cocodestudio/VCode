@@ -41,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -103,6 +105,10 @@ fun GitHistoryScreen(
     val graphRows = remember(filteredCommits, isSearchActive) {
         if (isSearchActive) emptyList()
         else GitGraphLayoutEngine.computeLayout(filteredCommits)
+    }
+    // Anchor every row to one global lane grid so lane 0 never shifts horizontally across rows.
+    val globalMaxLanes = remember(graphRows) {
+        (graphRows.maxOfOrNull { it.totalLanes } ?: 1).coerceIn(1, 6)
     }
 
     val openCommitDetails: (CommitItem) -> Unit = { item ->
@@ -263,7 +269,8 @@ fun GitHistoryScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 20.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)
         ) {
             itemsIndexed(
                 items = filteredCommits,
@@ -276,6 +283,7 @@ fun GitHistoryScreen(
                 CommitTimelineRow(
                     item = item,
                     graphRow = if (!isSearchActive && index < graphRows.size) graphRows[index] else null,
+                    globalMaxLanes = globalMaxLanes,
                     isHead = isHead,
                     isFirst = isFirst,
                     isLast = isLast && !hasMoreCommits,
@@ -338,6 +346,7 @@ fun GitHistoryScreen(
 private fun CommitTimelineRow(
     item: CommitItem,
     graphRow: CommitGraphRow?,
+    globalMaxLanes: Int,
     isHead: Boolean,
     isFirst: Boolean,
     isLast: Boolean,
@@ -356,10 +365,13 @@ private fun CommitTimelineRow(
         colors.accentError,
         colors.textSecondary
     )
-    val laneWidthDp = 14.dp
     val maxVisibleLanes = 6
-    val laneCount = graphRow?.totalLanes?.coerceIn(1, maxVisibleLanes) ?: 1
-    val canvasWidth = if (graphRow != null) maxOf(28.dp, laneWidthDp * laneCount) else 28.dp
+    val laneSpacing = 16.dp
+    val railStartPad = 14.dp
+    val railEndPad = 12.dp
+    val cardBottomGap = 8.dp
+    val visibleLanes = if (graphRow != null) globalMaxLanes.coerceIn(1, maxVisibleLanes) else 1
+    val railWidth = railStartPad + laneSpacing * (visibleLanes - 1) + railEndPad
 
     Row(
         modifier = Modifier
@@ -368,168 +380,198 @@ private fun CommitTimelineRow(
     ) {
         Canvas(
             modifier = Modifier
-                .width(canvasWidth)
+                .width(railWidth)
                 .fillMaxHeight()
         ) {
-            val centerY = size.height / 2f
+            val cardBottomGapPx = cardBottomGap.toPx()
+            val nodeY = (size.height - cardBottomGapPx) / 2f
             val nodeRadius = 4.5.dp.toPx()
             val strokeWidth = 2.dp.toPx()
+            val railStartPadPx = railStartPad.toPx()
+            val laneSpacingPx = laneSpacing.toPx()
 
             if (graphRow != null) {
-                val stepX = size.width / laneCount.toFloat()
-                fun laneX(lane: Int): Float = stepX * (lane.coerceIn(0, laneCount - 1) + 0.5f)
-                fun laneColor(idx: Int): androidx.compose.ui.graphics.Color =
+                fun laneX(lane: Int): Float =
+                    railStartPadPx + lane.coerceIn(0, maxVisibleLanes - 1) * laneSpacingPx
+
+                fun laneColor(idx: Int): Color =
                     lanePalette[((idx % lanePalette.size) + lanePalette.size) % lanePalette.size]
 
-                // Pass-through lines entering from top
+                val incomingFromLanes = mutableSetOf<Int>()
+                val outgoingNewTargetLanes = mutableSetOf<Int>()
+                for (edge in graphRow.edges) {
+                    if (edge.isIncoming && edge.fromLane != edge.toLane) {
+                        incomingFromLanes.add(edge.fromLane)
+                    } else if (!edge.isIncoming && edge.fromLane != edge.toLane) {
+                        val wasActiveBefore = edge.toLane < graphRow.activeLanesBefore.size &&
+                            graphRow.activeLanesBefore[edge.toLane] >= 0
+                        if (!wasActiveBefore) {
+                            outgoingNewTargetLanes.add(edge.toLane)
+                        }
+                    }
+                }
+
+                // 1a. Straight top-half lines only for lanes active before this commit.
                 graphRow.activeLanesBefore.forEachIndexed { lane, colorIdx ->
-                    if (lane < maxVisibleLanes && colorIdx >= 0 && lane != graphRow.lane) {
+                    if (lane < maxVisibleLanes && colorIdx >= 0 && !incomingFromLanes.contains(lane)) {
                         val x = laneX(lane)
                         drawLine(
                             color = laneColor(colorIdx),
                             start = Offset(x, 0f),
-                            end = Offset(x, centerY),
-                            strokeWidth = strokeWidth
+                            end = Offset(x, nodeY),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
                         )
                     }
                 }
-                if (graphRow.lane < graphRow.activeLanesBefore.size
-                    && graphRow.activeLanesBefore[graphRow.lane] >= 0
-                ) {
-                    val x = laneX(graphRow.lane)
-                    drawLine(
-                        color = laneColor(graphRow.colorIndex),
-                        start = Offset(x, 0f),
-                        end = Offset(x, centerY - nodeRadius),
-                        strokeWidth = strokeWidth
-                    )
-                }
 
-                // Pass-through lines exiting to bottom
+                // 1b. Straight bottom-half pass-through lines (skip lanes drawn by outgoing curves).
                 graphRow.activeLanesAfter.forEachIndexed { lane, colorIdx ->
-                    if (lane < maxVisibleLanes && colorIdx >= 0 && lane != graphRow.lane) {
+                    if (lane < maxVisibleLanes && colorIdx >= 0 &&
+                        lane != graphRow.lane && !outgoingNewTargetLanes.contains(lane)
+                    ) {
                         val x = laneX(lane)
                         drawLine(
                             color = laneColor(colorIdx),
-                            start = Offset(x, centerY),
+                            start = Offset(x, nodeY),
                             end = Offset(x, size.height),
-                            strokeWidth = strokeWidth
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
                         )
                     }
                 }
 
-                // Branch/merge connector edges
+                // 1c. Straight outgoing edge for primary parent staying in commit lane.
+                for (edge in graphRow.edges) {
+                    if (!edge.isIncoming && edge.fromLane == edge.toLane && edge.fromLane < maxVisibleLanes) {
+                        val x = laneX(edge.fromLane)
+                        drawLine(
+                            color = laneColor(edge.colorIndex),
+                            start = Offset(x, nodeY),
+                            end = Offset(x, size.height),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                // 2. Smooth cubic-bezier S-curves for incoming collapses and outgoing merges/branches.
                 val curvePath = Path()
                 for (edge in graphRow.edges) {
+                    if (edge.fromLane == edge.toLane) continue
                     if (edge.fromLane >= maxVisibleLanes && edge.toLane >= maxVisibleLanes) continue
                     val fromX = laneX(edge.fromLane)
                     val toX = laneX(edge.toLane)
                     val edgeCol = laneColor(edge.colorIndex)
-                    if (edge.fromLane == edge.toLane) {
-                        drawLine(
-                            color = edgeCol,
-                            start = Offset(fromX, centerY + nodeRadius),
-                            end = Offset(toX, size.height),
-                            strokeWidth = strokeWidth
-                        )
+                    curvePath.reset()
+                    if (edge.isIncoming) {
+                        val midY = nodeY * 0.45f
+                        curvePath.moveTo(fromX, 0f)
+                        curvePath.cubicTo(fromX, midY, toX, midY, toX, nodeY)
                     } else {
-                        curvePath.reset()
-                        curvePath.moveTo(fromX, centerY)
-                        curvePath.cubicTo(
-                            fromX, (centerY + size.height) * 0.55f,
-                            toX, centerY + (size.height - centerY) * 0.25f,
-                            toX, size.height
-                        )
-                        drawPath(
-                            path = curvePath,
-                            color = edgeCol,
-                            style = Stroke(width = strokeWidth)
-                        )
+                        val midY = nodeY + (size.height - nodeY) * 0.55f
+                        curvePath.moveTo(fromX, nodeY)
+                        curvePath.cubicTo(fromX, midY, toX, midY, toX, size.height)
                     }
+                    drawPath(
+                        path = curvePath,
+                        color = edgeCol,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
                 }
 
-                // Commit node
+                // 3. Halo mask in screen background color so lines terminate cleanly around the node.
                 val cx = laneX(graphRow.lane)
                 val nodeCol = laneColor(graphRow.colorIndex)
+                drawCircle(
+                    color = colors.bgDeep,
+                    radius = nodeRadius + 2.dp.toPx(),
+                    center = Offset(cx, nodeY)
+                )
+
+                // 4. Crisp commit node.
                 if (isHead || graphRow.isMerge) {
                     drawCircle(
                         color = nodeCol,
-                        radius = nodeRadius,
-                        center = Offset(cx, centerY)
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(cx, nodeY)
                     )
-                    if (graphRow.isMerge) {
-                        drawCircle(
-                            color = colors.bgDeep,
-                            radius = nodeRadius + 2.dp.toPx(),
-                            center = Offset(cx, centerY),
-                            style = Stroke(width = 1.5.dp.toPx())
-                        )
-                        drawCircle(
-                            color = nodeCol,
-                            radius = nodeRadius + 2.5.dp.toPx(),
-                            center = Offset(cx, centerY),
-                            style = Stroke(width = 1.2.dp.toPx())
-                        )
-                    }
+                    drawCircle(
+                        color = nodeCol,
+                        radius = 6.dp.toPx(),
+                        center = Offset(cx, nodeY),
+                        style = Stroke(width = 1.8.dp.toPx())
+                    )
                 } else {
                     drawCircle(
                         color = colors.bgDeep,
                         radius = nodeRadius,
-                        center = Offset(cx, centerY)
+                        center = Offset(cx, nodeY)
                     )
                     drawCircle(
                         color = nodeCol,
                         radius = nodeRadius,
-                        center = Offset(cx, centerY),
-                        style = Stroke(width = strokeWidth)
+                        center = Offset(cx, nodeY),
+                        style = Stroke(width = 2.2.dp.toPx())
                     )
                 }
             } else {
-                val centerX = size.width / 2f
+                val centerX = railStartPadPx
                 if (!isFirst) {
                     drawLine(
                         color = lineColor,
                         start = Offset(centerX, 0f),
-                        end = Offset(centerX, centerY - nodeRadius),
-                        strokeWidth = strokeWidth
+                        end = Offset(centerX, nodeY),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round
                     )
                 }
                 if (!isLast) {
                     drawLine(
                         color = lineColor,
-                        start = Offset(centerX, centerY + nodeRadius),
+                        start = Offset(centerX, nodeY),
                         end = Offset(centerX, size.height),
-                        strokeWidth = strokeWidth
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round
                     )
                 }
+                drawCircle(
+                    color = colors.bgDeep,
+                    radius = nodeRadius + 2.dp.toPx(),
+                    center = Offset(centerX, nodeY)
+                )
                 if (isHead) {
                     drawCircle(
                         color = accentColor,
-                        radius = nodeRadius,
-                        center = Offset(centerX, centerY)
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(centerX, nodeY)
+                    )
+                    drawCircle(
+                        color = accentColor,
+                        radius = 6.dp.toPx(),
+                        center = Offset(centerX, nodeY),
+                        style = Stroke(width = 1.8.dp.toPx())
                     )
                 } else {
                     drawCircle(
                         color = colors.bgDeep,
                         radius = nodeRadius,
-                        center = Offset(centerX, centerY)
+                        center = Offset(centerX, nodeY)
                     )
                     drawCircle(
                         color = accentColor,
                         radius = nodeRadius,
-                        center = Offset(centerX, centerY),
-                        style = Stroke(width = strokeWidth)
+                        center = Offset(centerX, nodeY),
+                        style = Stroke(width = 2.2.dp.toPx())
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(6.dp))
-
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = 4.dp)
+                .padding(end = 16.dp, bottom = cardBottomGap)
                 .clip(CommitCardShape)
                 .clickable(onClick = onClick),
             shape = CommitCardShape,

@@ -16,18 +16,26 @@ public final class CommitGraphRow {
         private final int toLane;
         private final int colorIndex;
         private final boolean isMergeEdge;
+        private final boolean isIncoming;
 
         public GraphEdge(int fromLane, int toLane, int colorIndex, boolean isMergeEdge) {
+            this(fromLane, toLane, colorIndex, isMergeEdge, false);
+        }
+
+        public GraphEdge(int fromLane, int toLane, int colorIndex, boolean isMergeEdge, boolean isIncoming) {
             this.fromLane = fromLane;
             this.toLane = toLane;
             this.colorIndex = colorIndex;
             this.isMergeEdge = isMergeEdge;
+            this.isIncoming = isIncoming;
         }
 
         public int getFromLane() { return fromLane; }
         public int getToLane() { return toLane; }
         public int getColorIndex() { return colorIndex; }
         public boolean isMergeEdge() { return isMergeEdge; }
+        /** True for edges drawn in the top half (0 -> nodeY), false for outgoing edges (nodeY -> height). */
+        public boolean isIncoming() { return isIncoming; }
     }
 
     private final String sha;
