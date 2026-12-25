@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.ui.git.compose
 
 import com.cocode.vcode.ide.git.github.GitHubRepoItem
 import com.cocode.vcode.ide.git.model.CommitItem
+import com.cocode.vcode.ide.git.model.FileStatus
 import com.cocode.vcode.ide.git.model.GitFileItem
 import com.cocode.vcode.ide.git.model.RemoteItem
 import java.net.URI
@@ -34,6 +35,35 @@ enum class GitStatusKind {
     UNTRACKED,
     RENAMED,
     MODIFIED
+}
+
+/**
+ * Visibility flags for the grouped Git & GitHub actions sheet shown from the file tree.
+ */
+data class FileTreeGitActionFlags(
+    val isStaged: Boolean,
+    val isUntracked: Boolean,
+    val canViewDiff: Boolean,
+    val canStage: Boolean,
+    val canUnstage: Boolean,
+    val canDiscard: Boolean,
+    val canAddToGitIgnore: Boolean,
+    val canViewHistory: Boolean,
+    val canViewBlame: Boolean,
+    val canOpenOnGitHub: Boolean,
+    val canShareAsGist: Boolean
+) {
+    val hasWorkingTreeGroup: Boolean
+        get() = canViewDiff || canStage || canUnstage || canDiscard || canAddToGitIgnore
+
+    val hasHistoryGroup: Boolean
+        get() = canViewHistory || canViewBlame
+
+    val hasGitHubGroup: Boolean
+        get() = canOpenOnGitHub || canShareAsGist
+
+    val hasAnyAction: Boolean
+        get() = hasWorkingTreeGroup || hasHistoryGroup || hasGitHubGroup
 }
 
 /**
@@ -228,6 +258,63 @@ object GitUiLogic {
             .joinToString("/") { encodePathSegment(it) }
         val lineAnchor = if (lineNumber != null && lineNumber > 0) "#L$lineNumber" else ""
         return "https://github.com/${slug.owner}/${slug.repo}/blob/$encodedRef/$encodedPath$lineAnchor"
+    }
+
+    /**
+     * Builds a GitHub `tree/` URL for a tracked directory.
+     */
+    @JvmStatic
+    fun buildGitHubTreeUrl(
+        remoteUrl: String?,
+        refName: String?,
+        relPath: String?
+    ): String? {
+        val slug = parseGitHubRepoSlug(remoteUrl) ?: return null
+        val ref = refName?.trim().orEmpty().ifEmpty { "HEAD" }
+        val normalizedPath = relPath?.trim()?.replace('\\', '/')?.trim('/').orEmpty()
+        val encodedRef = encodePathSegment(ref)
+        if (normalizedPath.isEmpty()) {
+            return "https://github.com/${slug.owner}/${slug.repo}/tree/$encodedRef"
+        }
+        val encodedPath = normalizedPath.split('/')
+            .filter { it.isNotEmpty() }
+            .joinToString("/") { encodePathSegment(it) }
+        return "https://github.com/${slug.owner}/${slug.repo}/tree/$encodedRef/$encodedPath"
+    }
+
+    /**
+     * Resolves which Git and GitHub actions apply to a file-tree entry.
+     * Prevents Discard Changes on untracked files (M-02), shows History/Blame/Open on
+     * clean tracked files (M-03), and gates Open on GitHub behind a valid GitHub remote (M-05).
+     */
+    @JvmStatic
+    fun resolveFileTreeGitActions(
+        isGitRepo: Boolean,
+        isDirectory: Boolean,
+        status: FileStatus.Type?,
+        isIgnored: Boolean,
+        isTrackedInGit: Boolean,
+        hasGitHubRemote: Boolean,
+        isSignedInToGitHub: Boolean
+    ): FileTreeGitActionFlags {
+        val isStaged = status == FileStatus.Type.STAGED_ADDED ||
+            status == FileStatus.Type.STAGED_MODIFIED ||
+            status == FileStatus.Type.STAGED_DELETED
+        val isUntracked = status == FileStatus.Type.UNTRACKED
+
+        return FileTreeGitActionFlags(
+            isStaged = isStaged,
+            isUntracked = isUntracked,
+            canViewDiff = isGitRepo && !isDirectory && status != null && !isUntracked,
+            canStage = isGitRepo && !isDirectory && status != null && !isStaged,
+            canUnstage = isGitRepo && !isDirectory && isStaged,
+            canDiscard = isGitRepo && !isDirectory && status != null && !isStaged && !isUntracked,
+            canAddToGitIgnore = isGitRepo && !isIgnored,
+            canViewHistory = isGitRepo && !isDirectory && !isUntracked && !isIgnored && isTrackedInGit,
+            canViewBlame = isGitRepo && !isDirectory && !isUntracked && !isIgnored && isTrackedInGit,
+            canOpenOnGitHub = isGitRepo && hasGitHubRemote && !isUntracked && !isIgnored && isTrackedInGit,
+            canShareAsGist = !isDirectory && isSignedInToGitHub
+        )
     }
 
     fun filterGitHubRepos(

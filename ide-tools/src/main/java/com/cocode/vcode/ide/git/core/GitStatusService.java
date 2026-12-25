@@ -10,6 +10,7 @@ import org.eclipse.jgit.api.RmCommand;
 import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
+import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -106,6 +107,51 @@ final class GitStatusService {
             return new LinkedHashSet<>(status.getIgnoredNotInIndex());
         } catch (Exception ignored) {
             return Collections.emptySet();
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
+    /**
+     * Returns true when [relPath] is tracked directly in the Git index or is a directory
+     * containing at least one tracked entry. Safe to call for clean unmodified files.
+     */
+    boolean isPathTracked(@NonNull String relPath) {
+        String normalized = relPath.replace('\\', '/').trim();
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        while (normalized.startsWith("/")) {
+            normalized = normalized.substring(1);
+        }
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (normalized.isEmpty()) {
+            return false;
+        }
+        String dirPrefix = normalized + "/";
+
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null) {
+                return false;
+            }
+            Repository repository = git.getRepository();
+            DirCache cache = repository.readDirCache();
+            if (cache.findEntry(normalized) >= 0) {
+                return true;
+            }
+            int count = cache.getEntryCount();
+            for (int i = 0; i < count; i++) {
+                if (cache.getEntry(i).getPathString().startsWith(dirPrefix)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception ignored) {
+            return false;
         } finally {
             handle.releaseRead();
         }

@@ -1,12 +1,17 @@
 package com.cocode.vcode.ide.views.compose.menu
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -23,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -32,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cocode.vcode.ide.editor.ui.R
 import com.cocode.vcode.ide.views.compose.popup.BouncyPopupSurface
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
@@ -54,6 +62,7 @@ fun CustomPopupMenuContent(
     animationsEnabled: Boolean,
     onActionClick: (PopupMenuEntry.ActionItem) -> Unit,
     onToggleClick: (PopupMenuEntry.ToggleItem, Boolean) -> Unit,
+    onQuickActionClick: (QuickActionItem) -> Unit = { it.onClick() },
     onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null,
     onExitAnimationComplete: () -> Unit = {}
 ) {
@@ -102,6 +111,14 @@ fun CustomPopupMenuContent(
                             onToggle = { newChecked -> onToggleClick(entry, newChecked) }
                         )
                     }
+                    is PopupMenuEntry.QuickActionRow -> {
+                        QuickActionStripRow(
+                            actions = entry.actions,
+                            defaultTextColor = textColor,
+                            defaultIconTint = colors.popupTextSecondary,
+                            onActionClick = onQuickActionClick
+                        )
+                    }
                     PopupMenuEntry.Divider -> {
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = DIVIDER_VERTICAL_PADDING),
@@ -137,11 +154,84 @@ private fun ActionMenuRow(
         )
         Text(
             text = item.title,
+            modifier = Modifier.weight(1f),
             color = textColor,
             style = VCodeTheme.typography.emptyDescription.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (item.statusDotColor != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Color(item.statusDotColor))
+            )
+        }
+        if (item.hasSubmenu) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Image(
+                painter = painterResource(id = R.drawable.ic_chevron_right),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                colorFilter = ColorFilter.tint(defaultIconTint)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionStripRow(
+    actions: List<QuickActionItem>,
+    defaultTextColor: Color,
+    defaultIconTint: Color,
+    onActionClick: (QuickActionItem) -> Unit
+) {
+    val colors = VCodeTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        actions.forEach { action ->
+            val iconColor = when {
+                !action.enabled -> colors.textHint
+                action.isDestructive -> colors.accentError
+                else -> defaultIconTint
+            }
+            val labelColor = when {
+                !action.enabled -> colors.textHint
+                action.isDestructive -> colors.accentError
+                else -> defaultTextColor
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = action.enabled, role = Role.Button) { onActionClick(action) }
+                    .padding(horizontal = 2.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Image(
+                    painter = painterResource(id = action.iconRes),
+                    contentDescription = action.title,
+                    modifier = Modifier.size(18.dp),
+                    colorFilter = ColorFilter.tint(iconColor)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = action.title,
+                    color = labelColor,
+                    style = VCodeTheme.typography.badge.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

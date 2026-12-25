@@ -188,6 +188,7 @@ public class GitRepository {
     public void discardAll() throws Exception { statusService.discardAll(); }
     public void addToGitIgnore(@NonNull String relPath) throws Exception { statusService.addToGitIgnore(relPath); }
     @NonNull public Set<String> getIgnoredPaths() { return statusService.getIgnoredPaths(); }
+    public boolean isPathTracked(@NonNull String relPath) { return statusService.isPathTracked(relPath); }
     @Nullable public ObjectId getHeadObjectId() { return commitService.getHeadObjectId(); }
     @NonNull public Set<String> getWorkingTreeChangedPaths() { return statusService.getWorkingTreeChangedPaths(); }
 

@@ -434,6 +434,16 @@
     <string name="vcode_import_files">Import Files</string>
     <string name="vcode_import_folder">Import Folder</string>
     <string name="vcode_copy_path">Copy Path</string>
+    <string name="vcode_file_tree_import">Import</string>
+    <string name="vcode_file_tree_git_and_github">Git &amp; GitHub</string>
+    <string name="vcode_git_section_working_tree">Working Tree</string>
+    <string name="vcode_git_section_history_inspect">History &amp; Inspect</string>
+    <string name="vcode_git_status_clean">Clean</string>
+    <string name="vcode_git_status_modified">Modified</string>
+    <string name="vcode_git_status_staged">Staged</string>
+    <string name="vcode_git_status_untracked">Untracked</string>
+    <string name="vcode_git_status_conflicted">Conflicted</string>
+    <string name="vcode_git_status_ignored">Ignored</string>
     <string name="vcode_absolute_path">Absolute Path</string>
     <string name="vcode_relative_path">Relative Path</string>
 

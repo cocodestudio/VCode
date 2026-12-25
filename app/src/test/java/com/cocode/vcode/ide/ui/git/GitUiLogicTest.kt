@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.git
 
 import com.cocode.vcode.ide.git.model.CommitItem
+import com.cocode.vcode.ide.git.model.FileStatus
 import com.cocode.vcode.ide.git.model.GitFileItem
 import com.cocode.vcode.ide.git.model.RemoteItem
 import com.cocode.vcode.ide.ui.git.compose.GitStatusKind
@@ -141,5 +142,86 @@ class GitUiLogicTest {
             GitUiLogic.resolveSelectedRemote(listOf(fork, upstream), "deleted")?.name
         )
         assertNull(GitUiLogic.resolveSelectedRemote(emptyList(), "origin"))
+    }
+
+    @Test
+    fun resolveFileTreeGitActions_enforcesCleanTrackedUntrackedIgnoredAndGitHubRules() {
+        // Clean committed file + GitHub remote: History/Blame/Open visible, Diff/Discard hidden (M-03).
+        val cleanTracked = GitUiLogic.resolveFileTreeGitActions(
+            isGitRepo = true,
+            isDirectory = false,
+            status = null,
+            isIgnored = false,
+            isTrackedInGit = true,
+            hasGitHubRemote = true,
+            isSignedInToGitHub = false
+        )
+        assertTrue(cleanTracked.canViewHistory)
+        assertTrue(cleanTracked.canViewBlame)
+        assertTrue(cleanTracked.canOpenOnGitHub)
+        assertFalse(cleanTracked.canViewDiff)
+        assertFalse(cleanTracked.canDiscard)
+
+        // Untracked file: Stage visible, Discard/History/Blame/Open hidden (M-02).
+        val untracked = GitUiLogic.resolveFileTreeGitActions(
+            isGitRepo = true,
+            isDirectory = false,
+            status = FileStatus.Type.UNTRACKED,
+            isIgnored = false,
+            isTrackedInGit = false,
+            hasGitHubRemote = true,
+            isSignedInToGitHub = true
+        )
+        assertTrue(untracked.canStage)
+        assertFalse(untracked.canDiscard)
+        assertFalse(untracked.canViewHistory)
+        assertFalse(untracked.canViewBlame)
+        assertFalse(untracked.canOpenOnGitHub)
+        assertTrue(untracked.canShareAsGist)
+
+        // Modified tracked file + non-GitHub remote: Open on GitHub hidden (M-05).
+        val modifiedNonGh = GitUiLogic.resolveFileTreeGitActions(
+            isGitRepo = true,
+            isDirectory = false,
+            status = FileStatus.Type.UNSTAGED_MODIFIED,
+            isIgnored = false,
+            isTrackedInGit = true,
+            hasGitHubRemote = false,
+            isSignedInToGitHub = false
+        )
+        assertTrue(modifiedNonGh.canViewDiff)
+        assertTrue(modifiedNonGh.canStage)
+        assertTrue(modifiedNonGh.canDiscard)
+        assertTrue(modifiedNonGh.canViewHistory)
+        assertFalse(modifiedNonGh.canOpenOnGitHub)
+
+        // Ignored file: Add to .gitignore, History, and Open on GitHub all hidden.
+        val ignored = GitUiLogic.resolveFileTreeGitActions(
+            isGitRepo = true,
+            isDirectory = false,
+            status = null,
+            isIgnored = true,
+            isTrackedInGit = false,
+            hasGitHubRemote = true,
+            isSignedInToGitHub = false
+        )
+        assertFalse(ignored.canAddToGitIgnore)
+        assertFalse(ignored.canViewHistory)
+        assertFalse(ignored.canOpenOnGitHub)
+
+        // Tracked folder + GitHub remote: Add to .gitignore & Open on GitHub visible (M-06).
+        val folder = GitUiLogic.resolveFileTreeGitActions(
+            isGitRepo = true,
+            isDirectory = true,
+            status = null,
+            isIgnored = false,
+            isTrackedInGit = true,
+            hasGitHubRemote = true,
+            isSignedInToGitHub = true
+        )
+        assertTrue(folder.canAddToGitIgnore)
+        assertTrue(folder.canOpenOnGitHub)
+        assertFalse(folder.canViewDiff)
+        assertFalse(folder.canShareAsGist)
     }
 }

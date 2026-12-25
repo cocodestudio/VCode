@@ -84,6 +84,31 @@ public class GitEditorIntegrationTest {
     }
 
     @Test
+    public void isPathTracked_distinguishesCommittedFilesFoldersUntrackedAndIgnored() throws Exception {
+        File repoDir = tempFolder.newFolder("tracked-check-repo");
+        gitRepository.openRepository(repoDir);
+
+        File srcDir = new File(repoDir, "src");
+        assertTrue(srcDir.mkdirs());
+        writeText(new File(srcDir, "App.kt"), "fun main() {}\n");
+        writeText(new File(repoDir, ".gitignore"), "build/\n");
+        gitRepository.stageAll();
+        gitRepository.commit("initial", "Dev", "dev@example.com");
+
+        writeText(new File(repoDir, "new_untracked.kt"), "// untracked\n");
+        File buildDir = new File(repoDir, "build");
+        assertTrue(buildDir.mkdirs());
+        writeText(new File(buildDir, "out.txt"), "ignored\n");
+
+        assertTrue(gitRepository.isPathTracked("src/App.kt"));
+        assertTrue(gitRepository.isPathTracked("src"));
+        assertFalse(gitRepository.isPathTracked("new_untracked.kt"));
+        assertFalse(gitRepository.isPathTracked("build/out.txt"));
+        assertFalse(gitRepository.isPathTracked("build"));
+        assertFalse(gitRepository.isPathTracked(""));
+    }
+
+    @Test
     public void findConflictBlocks_handlesStandardAndDiff3MarkersAndCrlf() {
         String content = "header\r\n"
                 + "<<<<<<< HEAD\r\n"

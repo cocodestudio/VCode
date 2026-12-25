@@ -29,6 +29,7 @@ import com.cocode.vcode.ide.editor.ui.R
 import com.cocode.vcode.ide.views.compose.menu.CustomPopupMenuContent
 import com.cocode.vcode.ide.views.compose.menu.CustomPopupMenuState
 import com.cocode.vcode.ide.views.compose.menu.PopupMenuEntry
+import com.cocode.vcode.ide.views.compose.menu.QuickActionItem
 import com.cocode.vcode.ide.views.compose.popup.ComposePopupViewTreeOwner
 import com.cocode.vcode.ide.views.compose.popup.PopupAnimationPolicy
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -310,6 +311,61 @@ class CustomPopupMenu(
         return this
     }
 
+    /**
+     * Adds a horizontal strip of compact icon-above-label tiles (e.g. Rename, Copy, Cut, Delete).
+     */
+    fun addQuickActionRow(actions: List<QuickActionItem>): CustomPopupMenu {
+        if (actions.isEmpty()) return this
+        entries.add(PopupMenuEntry.QuickActionRow(actions))
+        syncEntriesState()
+        return this
+    }
+
+    /**
+     * Adds a Java-friendly single quick-action tile entry helper by wrapping an action callback.
+     */
+    @JvmOverloads
+    fun createQuickAction(
+        title: String,
+        @DrawableRes iconRes: Int,
+        isDestructive: Boolean = false,
+        enabled: Boolean = true,
+        action: Runnable
+    ): QuickActionItem {
+        return QuickActionItem(
+            id = nextEntryId++,
+            title = title,
+            iconRes = iconRes,
+            isDestructive = isDestructive,
+            enabled = enabled,
+            onClick = { action.run() }
+        )
+    }
+
+    /**
+     * Adds a row displaying a trailing chevron (and optional status dot) for submenu/sheet navigation.
+     */
+    @JvmOverloads
+    fun addSubmenuItem(
+        @DrawableRes iconRes: Int,
+        title: CharSequence?,
+        @ColorInt statusDotColor: Int? = null,
+        action: Runnable?
+    ): CustomPopupMenu {
+        entries.add(
+            PopupMenuEntry.ActionItem(
+                id = nextEntryId++,
+                iconRes = iconRes,
+                title = title?.toString().orEmpty(),
+                hasSubmenu = true,
+                statusDotColor = statusDotColor,
+                onClick = action?.let { runnable -> { runnable.run() } }
+            )
+        )
+        syncEntriesState()
+        return this
+    }
+
     fun show() {
         show(anchor)
     }
@@ -449,6 +505,7 @@ class CustomPopupMenu(
         when (entry) {
             is PopupMenuEntry.ActionItem -> entry.title
             is PopupMenuEntry.ToggleItem -> entry.title
+            is PopupMenuEntry.QuickActionRow -> null
             PopupMenuEntry.Divider -> null
         }
     }
@@ -530,6 +587,12 @@ class CustomPopupMenu(
                         state = menuState,
                         animationsEnabled = animate,
                         onActionClick = { item -> handleActionItemClick(item) },
+                        onQuickActionClick = { item ->
+                            if (item.enabled) {
+                                dismiss()
+                                item.onClick()
+                            }
+                        },
                         onToggleClick = { item, newChecked -> handleToggleItemClick(item, newChecked) },
                         onContentSizeChanged = { widthPx, heightPx ->
                             handleComposeSizeChanged(widthPx, heightPx)
@@ -666,6 +729,7 @@ class CustomPopupMenu(
             contentH += when (entry) {
                 is PopupMenuEntry.ActionItem,
                 is PopupMenuEntry.ToggleItem -> ViewDisplayUtils.dpToPx(context, 42f)
+                is PopupMenuEntry.QuickActionRow -> ViewDisplayUtils.dpToPx(context, 60f)
                 PopupMenuEntry.Divider -> ViewDisplayUtils.dpToPx(context, 9f)
             }
         }
