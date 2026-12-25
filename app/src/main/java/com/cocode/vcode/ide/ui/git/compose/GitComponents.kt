@@ -416,20 +416,21 @@ fun GitHeaderTextAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    contentColor: Color = VCodeTheme.colors.accentPrimary
+    contentColor: Color = VCodeTheme.colors.accentPrimary,
+    enabled: Boolean = true
 ) {
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 40.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             style = VCodeTheme.typography.textButton,
-            color = contentColor,
+            color = if (enabled) contentColor else contentColor.copy(alpha = 0.4f),
             maxLines = 1
         )
     }

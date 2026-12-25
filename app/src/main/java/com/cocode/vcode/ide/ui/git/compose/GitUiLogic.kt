@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.ui.git.compose
 import com.cocode.vcode.ide.git.github.GitHubRepoItem
 import com.cocode.vcode.ide.git.model.CommitItem
 import com.cocode.vcode.ide.git.model.GitFileItem
+import com.cocode.vcode.ide.git.model.RemoteItem
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -117,6 +118,52 @@ object GitUiLogic {
         } else {
             trimmed
         }
+    }
+
+    /**
+     * Condenses HTTPS, HTTP, or SSH remote URLs into a short `host/path` subtitle for compact
+     * headers (e.g. `https://github.com/org/repo.git` -> `github.com/org/repo`).
+     */
+    @JvmStatic
+    fun formatCompactRemoteSubtitle(remoteUrl: String?): String {
+        val raw = remoteUrl?.trim().orEmpty()
+        if (raw.isEmpty()) return ""
+
+        val withoutScheme = when {
+            raw.startsWith("ssh://", ignoreCase = true) -> {
+                val stripped = raw.substring("ssh://".length)
+                val atIdx = stripped.indexOf('@')
+                val slashIdx = stripped.indexOf('/')
+                if (atIdx in 0 until slashIdx) stripped.substring(atIdx + 1) else stripped
+            }
+            raw.startsWith("https://", ignoreCase = true) -> raw.substring("https://".length)
+            raw.startsWith("http://", ignoreCase = true) -> raw.substring("http://".length)
+            raw.startsWith("git@", ignoreCase = true) -> {
+                val afterAt = raw.substring("git@".length)
+                val colonIdx = afterAt.indexOf(':')
+                if (colonIdx > 0) {
+                    afterAt.substring(0, colonIdx) + "/" + afterAt.substring(colonIdx + 1).trimStart('/')
+                } else {
+                    afterAt
+                }
+            }
+            else -> raw
+        }
+
+        val cleaned = withoutScheme.trim().trimEnd('/').removeSuffix(".git").trimEnd('/')
+        return cleaned
+    }
+
+    /**
+     * Resolves the active remote from [remotes], preferring [selectedName], then `"origin"`,
+     * and finally the first configured remote.
+     */
+    @JvmStatic
+    fun resolveSelectedRemote(remotes: List<RemoteItem>, selectedName: String): RemoteItem? {
+        if (remotes.isEmpty()) return null
+        return remotes.firstOrNull { it.name == selectedName }
+            ?: remotes.firstOrNull { it.name == "origin" }
+            ?: remotes.firstOrNull()
     }
 
     fun computeChangesBadgeCount(stagedCount: Int, unstagedCount: Int): Int {

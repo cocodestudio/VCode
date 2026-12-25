@@ -2,10 +2,12 @@ package com.cocode.vcode.ide.ui.git
 
 import com.cocode.vcode.ide.git.model.CommitItem
 import com.cocode.vcode.ide.git.model.GitFileItem
+import com.cocode.vcode.ide.git.model.RemoteItem
 import com.cocode.vcode.ide.ui.git.compose.GitStatusKind
 import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,5 +102,44 @@ class GitUiLogicTest {
         assertEquals(0, GitUiLogic.computeChangesBadgeCount(0, 0))
         assertEquals(5, GitUiLogic.computeChangesBadgeCount(2, 3))
         assertEquals(0, GitUiLogic.computeChangesBadgeCount(-1, -2))
+    }
+
+    @Test
+    fun formatCompactRemoteSubtitle_stripsSchemeGitSuffixAndHandlesSshAndHttps() {
+        assertEquals(
+            "github.com/org/repo",
+            GitUiLogic.formatCompactRemoteSubtitle("https://github.com/org/repo.git")
+        )
+        assertEquals(
+            "github.com/org/repo",
+            GitUiLogic.formatCompactRemoteSubtitle("git@github.com:org/repo.git")
+        )
+        assertEquals(
+            "gitlab.com/org/repo",
+            GitUiLogic.formatCompactRemoteSubtitle("ssh://git@gitlab.com/org/repo.git")
+        )
+        assertEquals("", GitUiLogic.formatCompactRemoteSubtitle("   "))
+        assertEquals("", GitUiLogic.formatCompactRemoteSubtitle(null))
+    }
+
+    @Test
+    fun resolveSelectedRemote_prefersMatchingNameThenOriginThenFirst() {
+        val origin = RemoteItem("origin", "https://github.com/a/b.git", "https://github.com/a/b.git")
+        val upstream = RemoteItem("upstream", "https://github.com/c/d.git", "https://github.com/c/d.git")
+        val fork = RemoteItem("fork", "https://github.com/e/f.git", "https://github.com/e/f.git")
+
+        assertEquals(
+            "upstream",
+            GitUiLogic.resolveSelectedRemote(listOf(origin, upstream), "upstream")?.name
+        )
+        assertEquals(
+            "origin",
+            GitUiLogic.resolveSelectedRemote(listOf(fork, origin), "deleted")?.name
+        )
+        assertEquals(
+            "fork",
+            GitUiLogic.resolveSelectedRemote(listOf(fork, upstream), "deleted")?.name
+        )
+        assertNull(GitUiLogic.resolveSelectedRemote(emptyList(), "origin"))
     }
 }

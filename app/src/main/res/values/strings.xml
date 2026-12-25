@@ -1102,6 +1102,33 @@
     <string name="vcode_git_remote_pull_autostash">Autostash on pull</string>
     <string name="vcode_git_remote_force_push_lease">Force Push (with lease)</string>
     <string name="vcode_git_remote_force_push_confirm_desc">Force-push \'%1$s\' to \'%2$s\' using --force-with-lease? The push will be rejected if the remote moved since your last fetch.</string>
+    <string name="vcode_git_no_remote_configured">No remote</string>
+    <string name="vcode_git_no_remote_setup_desc">Connect a remote repository or publish to GitHub to start syncing.</string>
+    <string name="vcode_git_publish_to_github">Publish to GitHub</string>
+    <string name="vcode_git_repo_actions">Repository actions</string>
+    <string name="vcode_git_sync_options">Sync options</string>
+    <string name="vcode_git_review_count">Review (%1$d)</string>
+    <string name="vcode_git_review_changes_short">Review Changes</string>
+    <string name="vcode_git_force_push_subtitle">Prompts to confirm before overwriting remote history</string>
+    <string name="vcode_git_manage_remotes">Manage Remotes</string>
+    <string name="vcode_git_manage_remotes_desc">Select, add, edit, rename, or remove Git remotes</string>
+    <string name="vcode_git_github_subtitle_signed_out">PRs, Issues, Actions &amp; Gists</string>
+    <string name="vcode_git_github_account_subtitle">Tap for scopes &amp; API limits</string>
+    <string name="vcode_git_github_repo_count_short">%1$d repos</string>
+    <string name="vcode_git_github_hub_title">GitHub Hub</string>
+    <string name="vcode_git_github_hub_subtitle">PRs · Issues · CI · Releases</string>
+    <string name="vcode_git_github_gists_subtitle">Browse &amp; Share</string>
+    <string name="vcode_git_github_oauth_scopes">OAuth Scopes</string>
+    <string name="vcode_git_github_no_scopes">No scopes reported</string>
+    <string name="vcode_git_github_api_rate_limit">API Rate Limit</string>
+    <string name="vcode_git_github_refresh_profile">Refresh profile</string>
+    <string name="vcode_git_copy_remote_url">Copy Remote URL</string>
+    <string name="vcode_git_link_short">Link</string>
+    <string name="vcode_git_star_repository">Star Repository</string>
+    <string name="vcode_git_unstar_repository">Unstar Repository</string>
+    <string name="vcode_git_fork_repository">Fork Repository</string>
+    <string name="vcode_git_copy_https_url">Copy HTTPS URL</string>
+    <string name="vcode_git_copy_ssh_url">Copy SSH URL</string>
     <string name="vcode_git_operation_succeeded">Operation completed</string>
 
     <!-- Visual DAG graph, hunk staging, file history, blame, and reflog -->
