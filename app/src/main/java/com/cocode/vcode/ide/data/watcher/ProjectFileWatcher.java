@@ -14,6 +14,7 @@ import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -383,7 +384,7 @@ public class ProjectFileWatcher {
                                                 Map<String, File> deletedByPath) {
         if (root == null || !root.exists() || !root.isDirectory()) return;
         long thresholdMs = sinceMs > 0 ? sinceMs - 1000L : 0L;
-        scanModifiedFilesRecursive(root, root, thresholdMs, dirtyByPath, 0);
+        scanModifiedFilesRecursive(root, root, thresholdMs, dirtyByPath, 0, new HashSet<>());
 
         IndexCatalog catalog = WorkspaceIndexService.getInstance().getCatalog();
         if (catalog != null) {
@@ -397,21 +398,34 @@ public class ProjectFileWatcher {
     }
 
     private static void scanModifiedFilesRecursive(File root, File dir, long thresholdMs,
-                                                   Map<String, File> dirtyByPath, int depth) {
+                                                   Map<String, File> dirtyByPath, int depth,
+                                                   Set<String> visitedCanonicals) {
         if (dir == null || !dir.exists() || !dir.isDirectory() || depth > 8) return;
         if (!dir.equals(root) && IGNORED_DIR_NAMES.contains(dir.getName())) return;
+        if (isSymbolicLink(dir)) return;
+        String dirCanonical = canonicalPath(dir);
+        if (!visitedCanonicals.add(dirCanonical)) return;
         File[] children = dir.listFiles();
         if (children == null) return;
         for (File child : children) {
+            if (isSymbolicLink(child)) continue;
             if (child.isDirectory()) {
                 if (!IGNORED_DIR_NAMES.contains(child.getName())) {
-                    scanModifiedFilesRecursive(root, child, thresholdMs, dirtyByPath, depth + 1);
+                    scanModifiedFilesRecursive(root, child, thresholdMs, dirtyByPath, depth + 1, visitedCanonicals);
                 }
             } else if (child.isFile()) {
                 if (child.lastModified() >= thresholdMs) {
                     dirtyByPath.putIfAbsent(child.getAbsolutePath(), child);
                 }
             }
+        }
+    }
+
+    private static boolean isSymbolicLink(File file) {
+        try {
+            return Files.isSymbolicLink(file.toPath());
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -587,17 +601,25 @@ public class ProjectFileWatcher {
     }
 
     private void registerObserversRecursive(File dir, int depth) {
+        registerObserversRecursive(dir, depth, new HashSet<>());
+    }
+
+    private void registerObserversRecursive(File dir, int depth, Set<String> visitedCanonicals) {
         if (!isWatching || dir == null || !dir.exists() || !dir.isDirectory()) return;
         if (depth > 6 || activeObservers.size() >= MAX_WATCHED_DIRS) return;
         if (IGNORED_DIR_NAMES.contains(dir.getName())) return;
+        if (isSymbolicLink(dir)) return;
+        String dirCanonical = canonicalPath(dir);
+        if (!visitedCanonicals.add(dirCanonical)) return;
 
         registerSingleDirectory(dir);
 
         File[] children = dir.listFiles();
         if (children != null) {
             for (File child : children) {
+                if (isSymbolicLink(child)) continue;
                 if (child.isDirectory() && !IGNORED_DIR_NAMES.contains(child.getName())) {
-                    registerObserversRecursive(child, depth + 1);
+                    registerObserversRecursive(child, depth + 1, visitedCanonicals);
                 }
             }
         }

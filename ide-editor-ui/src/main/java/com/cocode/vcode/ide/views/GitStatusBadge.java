@@ -21,6 +21,7 @@ public class GitStatusBadge extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private State state = State.NONE;
     private int dotColor = 0;
+    private int badgeSizePx = 0;
 
     public GitStatusBadge(Context context) {
         super(context);
@@ -34,6 +35,11 @@ public class GitStatusBadge extends View {
 
     private void init() {
         paint.setStyle(Paint.Style.FILL);
+        try {
+            badgeSizePx = getResources().getDimensionPixelSize(R.dimen.vcode_git_status_icon_size);
+        } catch (Exception ignored) {
+            badgeSizePx = (int) (8 * getContext().getResources().getDisplayMetrics().density);
+        }
     }
 
     @Override
@@ -117,7 +123,9 @@ public class GitStatusBadge extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int size = (int) (8 * getContext().getResources().getDisplayMetrics().density);
+        int size = badgeSizePx > 0
+                ? badgeSizePx
+                : (int) (8 * getContext().getResources().getDisplayMetrics().density);
         setMeasuredDimension(size, size);
     }
 

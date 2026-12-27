@@ -20,6 +20,7 @@ import com.cocode.vcode.ide.core.refactor.FileReferenceUpdater;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
+import com.cocode.vcode.ide.data.filetree.FilePathValidator;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
@@ -41,6 +42,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Coordinates workspace file-tree refreshes, filesystem watching, file/directory
@@ -56,6 +58,7 @@ public final class FileActionController {
     private File projectRoot;
     private ProjectFileWatcher projectFileWatcher;
     private Runnable pendingAfterTreeRefreshed;
+    private final AtomicLong treeRefreshGeneration = new AtomicLong(0L);
     private final Runnable refreshFileTreeRunnable = this::executeRefreshFileTree;
 
     public FileActionController(Context appContext,
@@ -119,12 +122,17 @@ public final class FileActionController {
 
     private void executeRefreshFileTree() {
         if (projectRoot == null) return;
+        final long generation = treeRefreshGeneration.incrementAndGet();
         Runnable callback = pendingAfterTreeRefreshed;
         Set<String> expandedPaths = new HashSet<>();
         collectExpandedPaths(fileTreeLiveData.getValue(), expandedPaths);
+        File root = projectRoot;
         ExecutorProvider.getInstance().runOnIo(() -> {
-            List<FileNode> nodes = FileUtils.buildFileTree(projectRoot, expandedPaths);
+            List<FileNode> nodes = FileUtils.buildFileTree(root, expandedPaths);
             ExecutorProvider.getInstance().runOnMain(() -> {
+                if (treeRefreshGeneration.get() != generation) {
+                    return;
+                }
                 fileTreeLiveData.setValue(nodes);
                 if (callback != null) callback.run();
             });
@@ -172,6 +180,9 @@ public final class FileActionController {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
                 if (parentDir == null) return;
+                if (!FilePathValidator.validateRelativeCreationPath(parentDir, name).isValid()) {
+                    return;
+                }
                 VirtualFile createdVf = DefaultVirtualFileSystem.getInstance()
                         .createFile(VirtualFile.fromFile(parentDir), name, content);
                 File newFile = createdVf != null ? createdVf.toJavaFile() : null;
@@ -201,6 +212,9 @@ public final class FileActionController {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
                 if (parentDir == null) return;
+                if (!FilePathValidator.validateRelativeCreationPath(parentDir, name).isValid()) {
+                    return;
+                }
                 VirtualFile created = DefaultVirtualFileSystem.getInstance()
                         .mkdir(VirtualFile.fromFile(parentDir), name);
                 if (created != null) {
@@ -249,6 +263,9 @@ public final class FileActionController {
         if (file == null) return;
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                if (!FilePathValidator.validateSingleName(newName).isValid()) {
+                    return;
+                }
                 boolean isDir = file.isDirectory();
                 VirtualFile renamedVf = DefaultVirtualFileSystem.getInstance()
                         .rename(VirtualFile.fromFile(file), newName);

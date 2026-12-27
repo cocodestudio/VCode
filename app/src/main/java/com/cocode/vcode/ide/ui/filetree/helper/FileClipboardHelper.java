@@ -1,8 +1,11 @@
 package com.cocode.vcode.ide.ui.filetree.helper;
 
 import android.content.Context;
+import android.widget.Toast;
 
+import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.data.filetree.FilePathValidator;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileOperationManager;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -15,29 +18,28 @@ import java.io.File;
 public class FileClipboardHelper {
 
     public static void performPaste(Context context, File source, boolean isCut, File destinationDir, PasteCallback callback) {
-        if (source == null || !source.exists() || destinationDir == null) return;
+        if (source == null || destinationDir == null) return;
+
+        if (!source.exists()) {
+            if (callback != null) callback.onPasteComplete(false, source, destinationDir);
+            return;
+        }
+
+        // Block copying or moving a directory into itself or any nested descendant.
+        if (source.isDirectory() && FilePathValidator.isSameOrDescendant(source, destinationDir)) {
+            Toast.makeText(context, R.string.vcode_cannot_paste_into_self, Toast.LENGTH_SHORT).show();
+            if (callback != null) callback.onPasteComplete(false, source, destinationDir);
+            return;
+        }
 
         FileOperationManager opManager = FileOperationManager.getInstance(context);
         opManager.startOperation("Pasting...");
 
         ExecutorProvider.getInstance().runOnIo(() -> {
-            File target = new File(destinationDir, source.getName());
+            File target = resolveUniqueTarget(destinationDir, source.getName());
             boolean success = false;
 
             try {
-                int counter = 1;
-                String baseName = source.getName();
-                String extension = "";
-                int dotIndex = baseName.lastIndexOf('.');
-                if (dotIndex > 0) {
-                    extension = baseName.substring(dotIndex);
-                    baseName = baseName.substring(0, dotIndex);
-                }
-                while (target.exists()) {
-                    target = new File(destinationDir, baseName + "_" + counter + extension);
-                    counter++;
-                }
-
                 FileUtils.ProgressListener listener = getProgressListener(opManager);
 
                 if (isCut) {
@@ -95,6 +97,30 @@ public class FileClipboardHelper {
                 lastUpdate[0] = now;
             }
         };
+    }
+
+    /**
+     * Resolves a non-colliding file or directory inside {@code destinationDir}
+     * by appending {@code _1}, {@code _2}, etc. before any file extension.
+     */
+    public static File resolveUniqueTarget(File destinationDir, String originalName) {
+        File target = new File(destinationDir, originalName);
+        if (!target.exists()) {
+            return target;
+        }
+        String baseName = originalName;
+        String extension = "";
+        int dotIndex = baseName.lastIndexOf('.');
+        if (dotIndex > 0) {
+            extension = baseName.substring(dotIndex);
+            baseName = baseName.substring(0, dotIndex);
+        }
+        int counter = 1;
+        while (target.exists()) {
+            target = new File(destinationDir, baseName + "_" + counter + extension);
+            counter++;
+        }
+        return target;
     }
 
     public interface PasteCallback {

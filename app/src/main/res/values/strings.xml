@@ -335,6 +335,9 @@
     <!--    Bottom Sheet: Create Folder-->
     <string name="vcode_create_folder">Create Folder</string>
     <string name="vcode_folder_name_required">Folder name is required</string>
+    <string name="vcode_invalid_file_name">Invalid name. Avoid /, \\, ., .., or trailing dots/spaces.</string>
+    <string name="vcode_invalid_relative_path">Invalid path. Avoid .., \\, leading/trailing /, or empty segments.</string>
+    <string name="vcode_cannot_paste_into_self">Cannot paste a folder into itself</string>
 
     <!--    Bottom Sheet: Delete Project/File/Folder-->
     <string name="vcode_delete_project">Delete \'%s\' project?</string>

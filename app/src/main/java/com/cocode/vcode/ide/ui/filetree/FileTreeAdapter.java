@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.AsyncListDiffer;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * FileTreeAdapter manages the visual representation of the project's file hierarchy.
@@ -46,7 +48,26 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
     public static final Object PAYLOAD_CLIPBOARD = new Object();
     public static final Object PAYLOAD_GIT_STATUS = new Object();
 
+    private static final DiffUtil.ItemCallback<FileNode> NODE_DIFF_CALLBACK = new DiffUtil.ItemCallback<FileNode>() {
+        @Override
+        public boolean areItemsTheSame(@NonNull FileNode oldItem, @NonNull FileNode newItem) {
+            return oldItem.getAbsolutePath().equals(newItem.getAbsolutePath());
+        }
+
+        @Override
+        public boolean areContentsTheSame(@NonNull FileNode oldItem, @NonNull FileNode newItem) {
+            return oldItem.isExpanded() == newItem.isExpanded()
+                    && oldItem.getDepth() == newItem.getDepth()
+                    && oldItem.isDirectory() == newItem.isDirectory()
+                    && oldItem.isReadable() == newItem.isReadable()
+                    && oldItem.getDisplayName().equals(newItem.getDisplayName())
+                    && oldItem.getName().equals(newItem.getName());
+        }
+    };
+
     private final List<FileNode> flatNodes = new ArrayList<>();
+    private AsyncListDiffer<FileNode> differ;
+    private final AtomicLong treeVersion = new AtomicLong(0L);
     private final FileTreeListener listener;
     private final int indentWidthPx;
     private Map<String, FileStatus.Type> gitStatusMap;
@@ -79,59 +100,46 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
         this.projectName = projectName;
     }
 
+    private AsyncListDiffer<FileNode> ensureDiffer() {
+        if (differ == null) {
+            differ = new AsyncListDiffer<>(this, NODE_DIFF_CALLBACK);
+        }
+        return differ;
+    }
+
+    private void submitSnapshot(@NonNull List<FileNode> snapshot) {
+        ensureDiffer().submitList(snapshot);
+    }
+
+    @NonNull
+    private List<FileNode> currentSnapshot() {
+        return differ != null ? differ.getCurrentList() : flatNodes;
+    }
+
     /**
-     * Updates the file tree data. Preserves the expansion state of folders across updates.
+     * Updates the file tree data on a background diff thread while preserving expanded folder state.
      *
      * @param rootNodes The new set of root-level nodes.
      */
     public void setTree(List<FileNode> rootNodes) {
-        // Capture currently expanded paths before clearing the list
+        treeVersion.incrementAndGet();
+
+        // Capture currently expanded paths before rebuilding the flattened snapshot
         Set<String> expandedPaths = new HashSet<>();
         for (FileNode node : flatNodes) {
             if (node.isDirectory() && node.isExpanded()) {
-                expandedPaths.add(node.getFile().getAbsolutePath());
+                expandedPaths.add(node.getAbsolutePath());
             }
         }
 
-        // Apply captured state to the new node tree
         restoreExpandedState(rootNodes, expandedPaths);
 
         List<FileNode> newFlatNodes = new ArrayList<>();
-        // Transform the nested tree into a flat list for the adapter
         flatten(rootNodes, newFlatNodes);
-
-        DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new DiffUtil.Callback() {
-            @Override
-            public int getOldListSize() {
-                return flatNodes.size();
-            }
-
-            @Override
-            public int getNewListSize() {
-                return newFlatNodes.size();
-            }
-
-            @Override
-            public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
-                FileNode oldNode = flatNodes.get(oldItemPosition);
-                FileNode newNode = newFlatNodes.get(newItemPosition);
-                return oldNode.getFile().equals(newNode.getFile());
-            }
-
-            @Override
-            public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
-                FileNode oldNode = flatNodes.get(oldItemPosition);
-                FileNode newNode = newFlatNodes.get(newItemPosition);
-                return oldNode.isExpanded() == newNode.isExpanded()
-                        && oldNode.getDepth() == newNode.getDepth()
-                        && oldNode.isDirectory() == newNode.isDirectory()
-                        && oldNode.getName().equals(newNode.getName());
-            }
-        });
 
         flatNodes.clear();
         flatNodes.addAll(newFlatNodes);
-        diffResult.dispatchUpdatesTo(this);
+        submitSnapshot(new ArrayList<>(newFlatNodes));
     }
 
     /**
@@ -165,17 +173,11 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
     }
 
     /**
-     * Resets the clipboard state and restores normal node opacity.
+     * Resets the clipboard state and restores normal node opacity via targeted payload updates.
      */
     public void clearClipboardState() {
         if (clipboardFile != null || isCutAction) {
             setClipboardState(null, false);
-            try {
-                if (hasObservers()) {
-                    notifyDataSetChanged();
-                }
-            } catch (Exception ignored) {
-            }
         }
     }
 
@@ -288,17 +290,27 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
 
     @Override
     public void onBindViewHolder(@NonNull FileViewHolder holder, int position) {
-        holder.bind(flatNodes.get(position));
+        List<FileNode> current = currentSnapshot();
+        if (position >= 0 && position < current.size()) {
+            holder.bind(current.get(position));
+        } else if (position >= 0 && position < flatNodes.size()) {
+            holder.bind(flatNodes.get(position));
+        }
     }
 
     @Override
     public void onBindViewHolder(@NonNull FileViewHolder holder, int position, @NonNull List<Object> payloads) {
         if (!payloads.isEmpty()) {
+            List<FileNode> current = currentSnapshot();
+            FileNode node = (position >= 0 && position < current.size())
+                    ? current.get(position)
+                    : (position >= 0 && position < flatNodes.size() ? flatNodes.get(position) : null);
+            if (node == null) return;
             if (payloads.contains(PAYLOAD_CLIPBOARD)) {
-                holder.updateCutOpacity(flatNodes.get(position));
+                holder.updateCutOpacity(node);
             }
             if (payloads.contains(PAYLOAD_GIT_STATUS)) {
-                holder.updateGitStatus(flatNodes.get(position));
+                holder.updateGitStatus(node);
             }
         } else {
             super.onBindViewHolder(holder, position, payloads);
@@ -307,7 +319,7 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
 
     @Override
     public int getItemCount() {
-        return flatNodes.size();
+        return currentSnapshot().size();
     }
 
     /**
@@ -507,22 +519,28 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
                 if (!node.isChildrenLoaded()) {
                     adapter.notifyItemChanged(pos);
                     final File dirFile = node.getFile();
+                    final File rootFile = adapter.rootPath != null ? new File(adapter.rootPath) : dirFile;
                     final int childDepth = node.getDepth() + 1;
+                    final long versionAtStart = adapter.treeVersion.get();
                     ExecutorProvider.getInstance().runOnIo(() -> {
-                        List<FileNode> directChildren = FileUtils.buildDirectoryChildren(dirFile, childDepth);
+                        List<FileNode> directChildren = FileUtils.buildDirectoryChildren(rootFile, dirFile, childDepth);
                         ExecutorProvider.getInstance().runOnMain(() -> {
+                            // Discard stale expansion results if the tree was refreshed or folder collapsed.
+                            if (adapter.treeVersion.get() != versionAtStart || !node.isExpanded()) {
+                                return;
+                            }
                             node.setChildren(directChildren);
                             node.setChildrenLoaded(true);
                             int currentPos = adapter.flatNodes.indexOf(node);
-                            if (currentPos == RecyclerView.NO_POSITION || !node.isExpanded()) {
+                            if (currentPos == RecyclerView.NO_POSITION) {
                                 return;
                             }
                             if (!directChildren.isEmpty()) {
                                 List<FileNode> toAdd = new ArrayList<>();
                                 adapter.flatten(directChildren, toAdd);
                                 adapter.flatNodes.addAll(currentPos + 1, toAdd);
-                                adapter.notifyItemRangeInserted(currentPos + 1, toAdd.size());
                             }
+                            adapter.submitSnapshot(new ArrayList<>(adapter.flatNodes));
                             adapter.notifyItemChanged(currentPos);
                         });
                     });
@@ -531,7 +549,6 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
                 List<FileNode> toAdd = new ArrayList<>();
                 adapter.flatten(node.getChildren(), toAdd);
                 adapter.flatNodes.addAll(pos + 1, toAdd);
-                adapter.notifyItemRangeInserted(pos + 1, toAdd.size());
             } else {
                 // Remove all visible descendants of the collapsed folder
                 int removeCount = 0;
@@ -542,9 +559,9 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
                 }
                 if (removeCount > 0) {
                     adapter.flatNodes.subList(pos + 1, pos + 1 + removeCount).clear();
-                    adapter.notifyItemRangeRemoved(pos + 1, removeCount);
                 }
             }
+            adapter.submitSnapshot(new ArrayList<>(adapter.flatNodes));
             adapter.notifyItemChanged(pos); // Update chevron and icon
         }
 
@@ -645,12 +662,13 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
          * Resolves the Git status for the node and displays a colored status dot if applicable.
          */
         private void updateGitStatus(FileNode node) {
-            String relativePath = adapter.rootPath != null ? getRelativePath(node.getFile().getAbsolutePath()) : "";
+            String relativePath = resolveRelativePath(node);
             boolean isIgnored = adapter.ignoredPaths != null && adapter.ignoredPaths.contains(relativePath);
-            boolean isCut = adapter.isCutAction && adapter.clipboardFile != null
-                    && adapter.clipboardFile.getAbsolutePath().equals(node.getFile().getAbsolutePath());
+            boolean isCut = adapter.isNodeCut(node);
             if (!isCut) {
                 itemView.setAlpha(isIgnored ? IGNORED_OPACITY : NORMAL_OPACITY);
+            } else {
+                itemView.setAlpha(CUT_OPACITY);
             }
             if (adapter.gitStatusMap != null && adapter.rootPath != null) {
                 FileStatus.Type status = adapter.gitStatusMap.get(relativePath);
@@ -665,13 +683,16 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
             }
         }
 
-        /**
-         * Converts an absolute path to a project-relative path with normalized separators.
-         */
-        private String getRelativePath(String absPath) {
-            if (absPath == null) return "";
-            if (adapter.rootPath == null) return absPath;
-            return FileUtils.getRelativePath(new File(adapter.rootPath), new File(absPath));
+        private String resolveRelativePath(FileNode node) {
+            if (node == null) return "";
+            String cached = node.getRelativePath();
+            if (!cached.isEmpty()) {
+                return cached;
+            }
+            if (adapter.rootPath == null) return "";
+            String computed = FileUtils.getRelativePath(new File(adapter.rootPath), node.getFile());
+            node.setRelativePath(computed);
+            return computed != null ? computed : "";
         }
     }
 }

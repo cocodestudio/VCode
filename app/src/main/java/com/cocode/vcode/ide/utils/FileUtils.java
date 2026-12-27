@@ -16,6 +16,9 @@ import com.cocode.vcode.ide.core.platform.VfsUri;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
+import com.cocode.vcode.ide.data.filetree.FilePathValidator;
+import com.cocode.vcode.ide.data.filetree.FileTreeBuilder;
+import com.cocode.vcode.ide.data.filetree.FileTreeOptions;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.platform.AndroidUriBridge;
 
@@ -41,6 +44,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Utility methods for file and directory operations, tree building, URI resolution, and storage management.
@@ -362,24 +366,62 @@ public class FileUtils {
     }
 
     /**
-     * Recursively copies a directory to a destination with optional cancellation and progress reporting.
+     * Recursively copies a directory to a destination with self-containment, symlink-cycle,
+     * cancellation, and progress reporting guards.
      */
-    public static boolean copyDirectory(File src, File dst, java.util.concurrent.atomic.AtomicBoolean isCancelled, ProgressListener listener) {
-        if (src == null || !src.isDirectory()) return false;
-        if (isCancelled != null && isCancelled.get()) return false;
-        if (!dst.exists()) dst.mkdirs();
-        File[] children = src.listFiles();
-        if (children == null) return true;
-        for (File child : children) {
-            if (isCancelled != null && isCancelled.get()) return false;
-            File dstChild = new File(dst, child.getName());
-            if (child.isDirectory()) {
-                if (!copyDirectory(child, dstChild, isCancelled, listener)) return false;
-            } else {
-                if (!copyFile(child, dstChild, isCancelled, listener)) return false;
-            }
+    public static boolean copyDirectory(File src, File dst, AtomicBoolean isCancelled, ProgressListener listener) {
+        if (src == null || !src.isDirectory() || dst == null) return false;
+        if (FilePathValidator.isSameOrDescendant(src, dst)) {
+            return false;
         }
-        return true;
+        return copyDirectoryInternal(src, dst, isCancelled, listener, new HashSet<>());
+    }
+
+    private static boolean copyDirectoryInternal(File src,
+                                                 File dst,
+                                                 AtomicBoolean isCancelled,
+                                                 ProgressListener listener,
+                                                 Set<String> visitedCanonicals) {
+        if (src == null || !src.isDirectory() || dst == null) return false;
+        if (isCancelled != null && isCancelled.get()) return false;
+        try {
+            if (Files.isSymbolicLink(src.toPath())) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        String srcCanonical;
+        try {
+            srcCanonical = src.getCanonicalPath();
+        } catch (IOException ignored) {
+            srcCanonical = src.getAbsolutePath();
+        }
+        if (!visitedCanonicals.add(srcCanonical)) {
+            return true;
+        }
+        try {
+            if (!dst.exists() && !dst.mkdirs()) return false;
+            File[] children = src.listFiles();
+            if (children == null) return true;
+            for (File child : children) {
+                if (isCancelled != null && isCancelled.get()) return false;
+                try {
+                    if (Files.isSymbolicLink(child.toPath())) {
+                        continue;
+                    }
+                } catch (Throwable ignored) {
+                }
+                File dstChild = new File(dst, child.getName());
+                if (child.isDirectory()) {
+                    if (!copyDirectoryInternal(child, dstChild, isCancelled, listener, visitedCanonicals)) return false;
+                } else {
+                    if (!copyFile(child, dstChild, isCancelled, listener)) return false;
+                }
+            }
+            return true;
+        } finally {
+            visitedCanonicals.remove(srcCanonical);
+        }
     }
 
     public static boolean copyDirectory(File src, File dst) {
@@ -387,11 +429,14 @@ public class FileUtils {
     }
 
     /**
-     * Renames a file or directory.
+     * Renames a file or directory after validating the single target filename.
      */
     public static void renameFile(File file, String newName) throws IOException {
         if (file == null || !file.exists()) throw new IOException("File not found");
-        if (newName == null || newName.isEmpty()) throw new IOException("New name is empty");
+        FilePathValidator.ValidationResult validation = FilePathValidator.validateSingleName(newName);
+        if (!validation.isValid()) {
+            throw new IOException(validation.getErrorReason() != null ? validation.getErrorReason() : "Invalid name");
+        }
         File renamed = new File(file.getParentFile(), newName);
         if (renamed.exists())
             throw new IOException("A file named '" + newName + "' already exists");
@@ -444,57 +489,21 @@ public class FileUtils {
      * Builds a {@link FileNode} tree scanning the project root and any currently expanded directories.
      */
     public static List<FileNode> buildFileTree(File root, @Nullable Set<String> expandedPaths) {
-        FileNode rootNode = new FileNode(root, 0);
-        rootNode.setExpanded(true);
-        rootNode.setChildren(buildFileTreeLevel(root, 1, expandedPaths));
-        rootNode.setChildrenLoaded(true);
-
-        List<FileNode> tree = new ArrayList<>();
-        tree.add(rootNode);
-        return tree;
-    }
-
-    private static List<FileNode> buildFileTreeLevel(File dir, int depth, @Nullable Set<String> expandedPaths) {
-        List<FileNode> nodes = new ArrayList<>();
-        if (dir == null || !dir.isDirectory()) return nodes;
-        File[] entries = dir.listFiles();
-        if (entries == null) return nodes;
-
-        Arrays.sort(entries, (a, b) -> {
-            if (a.isDirectory() && !b.isDirectory()) return -1;
-            if (!a.isDirectory() && b.isDirectory()) return 1;
-            return a.getName().compareToIgnoreCase(b.getName());
-        });
-
-        for (File entry : entries) {
-            String name = entry.getName();
-            if (HIDDEN_TREE_DIRS.contains(name)) {
-                continue;
-            }
-
-            FileNode node = new FileNode(entry, depth);
-            if (entry.isDirectory()) {
-                boolean isExpanded = expandedPaths != null
-                        && expandedPaths.contains(entry.getAbsolutePath())
-                        && !HEAVY_PRUNED_DIRS.contains(name);
-                if (isExpanded) {
-                    node.setExpanded(true);
-                    node.setChildren(buildFileTreeLevel(entry, depth + 1, expandedPaths));
-                    node.setChildrenLoaded(true);
-                } else {
-                    node.setChildrenLoaded(false);
-                }
-            }
-            nodes.add(node);
-        }
-        return nodes;
+        return FileTreeBuilder.buildTree(root, expandedPaths, FileTreeOptions.DEFAULT);
     }
 
     /**
      * Lazily loads direct depth-1 child nodes for a specific directory.
      */
     public static List<FileNode> buildDirectoryChildren(File dir, int depth) {
-        return buildFileTreeLevel(dir, depth, null);
+        return buildDirectoryChildren(dir, dir, depth);
+    }
+
+    /**
+     * Lazily loads direct depth-1 child nodes with relative paths computed against {@code root}.
+     */
+    public static List<FileNode> buildDirectoryChildren(@Nullable File root, File dir, int depth) {
+        return FileTreeBuilder.buildDirectoryChildren(root, dir, depth, FileTreeOptions.DEFAULT);
     }
 
     /**

@@ -106,6 +106,10 @@ public class UiUtils {
                             | WindowInsetsCompat.Type.displayCutout()
                             | WindowInsetsCompat.Type.ime()
             );
+            Insets drawerSystemBars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+            );
 
             mainContent.setPadding(
                     systemAndImeBars.left,
@@ -113,11 +117,12 @@ public class UiUtils {
                     systemAndImeBars.right,
                     systemAndImeBars.bottom
             );
+            // Keep the start-gravity drawer free of IME bottom shrinking and right-edge padding.
             drawerContainer.setPadding(
-                    systemAndImeBars.left,
-                    systemAndImeBars.top,
-                    systemAndImeBars.right,
-                    systemAndImeBars.bottom
+                    drawerSystemBars.left,
+                    drawerSystemBars.top,
+                    0,
+                    drawerSystemBars.bottom
             );
             return WindowInsetsCompat.CONSUMED;
         });

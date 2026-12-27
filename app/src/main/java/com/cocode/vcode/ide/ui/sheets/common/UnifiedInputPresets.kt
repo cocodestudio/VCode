@@ -68,6 +68,11 @@ object UnifiedInputPresets {
             RenameType.SYMBOL -> Triple(R.string.vcode_rename_symbol, R.string.symbol_name, R.string.e_g_symbol)
         }
         val selectionMode = if (type == RenameType.FILE) SelectionMode.STEM_BEFORE_DOT else SelectionMode.SELECT_ALL
+        val validator = if (type == RenameType.FILE || type == RenameType.FOLDER) {
+            ValidationRule.fileName(R.string.vcode_name_required, R.string.vcode_invalid_file_name)
+        } else {
+            ValidationRule.nonEmpty(R.string.vcode_name_required)
+        }
         val config = InputSheetConfig(
             requestKey = "unified_rename",
             title = context.getString(titleRes),
@@ -78,7 +83,7 @@ object UnifiedInputPresets {
                     hint = context.getString(hintRes),
                     initialValue = currentName.orEmpty(),
                     selectionMode = selectionMode,
-                    validator = ValidationRule.nonEmpty(R.string.vcode_name_required)
+                    validator = validator
                 )
             ),
             positiveLabel = context.getString(EditorUiR.string.vcode_action_rename),
@@ -149,7 +154,10 @@ object UnifiedInputPresets {
                     key = KEY_VALUE,
                     label = context.getString(R.string.file_name),
                     hint = context.getString(R.string.e_g_index_file),
-                    validator = ValidationRule.nonEmpty(R.string.vcode_file_name_cannot_be_empty)
+                    validator = ValidationRule.relativePath(
+                        R.string.vcode_file_name_cannot_be_empty,
+                        R.string.vcode_invalid_relative_path
+                    )
                 )
             ),
             positiveLabel = context.getString(R.string.vcode_action_create_file)
@@ -198,7 +206,10 @@ object UnifiedInputPresets {
                     key = KEY_VALUE,
                     label = context.getString(R.string.folder_name),
                     hint = context.getString(R.string.e_g_assets),
-                    validator = ValidationRule.nonEmpty(R.string.vcode_folder_name_required)
+                    validator = ValidationRule.relativePath(
+                        R.string.vcode_folder_name_required,
+                        R.string.vcode_invalid_relative_path
+                    )
                 )
             ),
             positiveLabel = context.getString(R.string.vcode_create_folder),

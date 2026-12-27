@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.BundleCompat
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.data.filetree.FilePathValidator
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.settings.components.VCodeOutlinedButton
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
@@ -94,7 +95,9 @@ data class ValidationRule(
         NONE,
         NON_EMPTY,
         INT_RANGE,
-        EMAIL_NON_EMPTY
+        EMAIL_NON_EMPTY,
+        FILE_NAME,
+        RELATIVE_PATH
     }
 
     constructor(parcel: Parcel) : this(
@@ -134,6 +137,23 @@ data class ValidationRule(
                 }
                 null
             }
+            Type.FILE_NAME -> {
+                if (rawValue.trim().isEmpty()) {
+                    return context.getString(primaryErrorResId)
+                }
+                val result = FilePathValidator.validateSingleName(rawValue)
+                if (!result.isValid) context.getString(secondaryErrorResId) else null
+            }
+            Type.RELATIVE_PATH -> {
+                if (rawValue.trim().isEmpty()) {
+                    return context.getString(primaryErrorResId)
+                }
+                val result = FilePathValidator.validateRelativeCreationPath(
+                    java.io.File(System.getProperty("java.io.tmpdir") ?: "/"),
+                    rawValue
+                )
+                if (!result.isValid) context.getString(secondaryErrorResId) else null
+            }
         }
     }
 
@@ -151,6 +171,22 @@ data class ValidationRule(
         @JvmStatic
         fun emailNonEmpty(@StringRes errorResId: Int): ValidationRule =
             ValidationRule(type = Type.EMAIL_NON_EMPTY, primaryErrorResId = errorResId)
+
+        @JvmStatic
+        fun fileName(@StringRes emptyErrorResId: Int, @StringRes invalidErrorResId: Int): ValidationRule =
+            ValidationRule(
+                type = Type.FILE_NAME,
+                primaryErrorResId = emptyErrorResId,
+                secondaryErrorResId = invalidErrorResId
+            )
+
+        @JvmStatic
+        fun relativePath(@StringRes emptyErrorResId: Int, @StringRes invalidErrorResId: Int): ValidationRule =
+            ValidationRule(
+                type = Type.RELATIVE_PATH,
+                primaryErrorResId = emptyErrorResId,
+                secondaryErrorResId = invalidErrorResId
+            )
 
         @JvmStatic
         fun intRange(

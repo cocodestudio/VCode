@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.InputDevice;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -103,6 +105,11 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     private DrawerLayout attachedDrawerLayout = null;
     @Nullable
     private CustomPopupMenu activeContextPopup = null;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    @Nullable
+    private Runnable pendingJumpRunnable = null;
+    @Nullable
+    private Boolean cachedIsGitRepo = null;
 
     @Override
     public void onAttach(@NonNull Context context) {
@@ -124,9 +131,11 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        // Initialize the tree adapter with a standard 16dp indentation per depth level
+        // Initialize the tree adapter using the shared indent dimen resource
+        int indentPx = getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.vcode_file_tree_indent_per_level);
         float density = getResources().getDisplayMetrics().density;
-        adapter = new FileTreeAdapter(this, 16, density);
+        int indentDp = Math.max(1, Math.round(indentPx / Math.max(density, 0.5f)));
+        adapter = new FileTreeAdapter(this, indentDp, density);
         binding.rvFileTree.setLayoutManager(new LinearLayoutManager(getContext()));
         binding.rvFileTree.setItemAnimator(null);
         binding.rvFileTree.setAdapter(adapter);
@@ -249,6 +258,10 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
         viewModel.getIgnoredPaths().observe(getViewLifecycleOwner(), ignored -> {
             adapter.setIgnoredPaths(ignored != null ? ignored : Collections.emptySet());
+        });
+
+        viewModel.getGitRepoSummary().observe(getViewLifecycleOwner(), summary -> {
+            cachedIsGitRepo = summary != null && summary.isGitRepo;
         });
 
         // Monitor settings changes to toggle Git status visibility instantly
@@ -443,7 +456,9 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             }
 
             File projectRoot = viewModel.getProjectRoot();
-            boolean isGitRepo = projectRoot != null && new File(projectRoot, ".git").exists();
+            boolean isGitRepo = cachedIsGitRepo != null
+                    ? cachedIsGitRepo
+                    : (projectRoot != null && new File(projectRoot, ".git").exists());
             String relPath = isGitRepo ? FileUtils.getRelativePath(projectRoot, file) : "";
             boolean isSignedInToGitHub = !file.isDirectory() && new GitCredentialStore().hasCredentials(requireContext());
             boolean showGitRow = (isGitRepo && relPath != null && !relPath.isEmpty()) || isSignedInToGitHub;
@@ -630,14 +645,21 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     private static final long MAX_GIST_SHARE_BYTES = 512L * 1024L;
 
     private void shareFileAsGist(File file) {
-        if (file == null || !file.isFile()) {
-            return;
-        }
-        if (file.length() > MAX_GIST_SHARE_BYTES) {
-            Toast.makeText(requireContext(), R.string.vcode_github_gist_too_large_error, Toast.LENGTH_SHORT).show();
+        if (file == null) {
             return;
         }
         ExecutorProvider.getInstance().runOnIo(() -> {
+            if (!file.isFile()) {
+                return;
+            }
+            if (file.length() > MAX_GIST_SHARE_BYTES) {
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(), R.string.vcode_github_gist_too_large_error, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
             byte[] bytes;
             try (FileInputStream in = new FileInputStream(file)) {
                 int len = (int) file.length();
@@ -744,9 +766,16 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             selectionListener.onFileSelected(new FileNode(searchedFile, 0));
             if (getActivity() instanceof com.cocode.vcode.ide.ui.editor.EditorActivity) {
                 com.cocode.vcode.ide.ui.editor.EditorActivity editorActivity = (com.cocode.vcode.ide.ui.editor.EditorActivity) getActivity();
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                    editorActivity.jumpToPosition(lineNumber, column);
-                }, 500);
+                if (pendingJumpRunnable != null) {
+                    mainHandler.removeCallbacks(pendingJumpRunnable);
+                }
+                pendingJumpRunnable = () -> {
+                    pendingJumpRunnable = null;
+                    if (isAdded() && !editorActivity.isFinishing() && !editorActivity.isDestroyed()) {
+                        editorActivity.jumpToPosition(lineNumber, column);
+                    }
+                };
+                mainHandler.postDelayed(pendingJumpRunnable, 500);
             }
         }
     }
@@ -883,6 +912,10 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
     @Override
     public void onDestroyView() {
+        if (pendingJumpRunnable != null) {
+            mainHandler.removeCallbacks(pendingJumpRunnable);
+            pendingJumpRunnable = null;
+        }
         dismissActiveContextPopup();
         if (attachedDrawerLayout != null && drawerListener != null) {
             attachedDrawerLayout.removeDrawerListener(drawerListener);

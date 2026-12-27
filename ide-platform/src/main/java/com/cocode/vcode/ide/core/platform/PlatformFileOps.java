@@ -189,15 +189,65 @@ public final class PlatformFileOps {
         return file.getName();
     }
 
+    private static boolean isValidSingleSegment(@Nullable String segment) {
+        if (segment == null || segment.isEmpty() || segment.trim().isEmpty()) {
+            return false;
+        }
+        if (segment.charAt(0) <= ' ' || segment.charAt(segment.length() - 1) <= ' ') {
+            return false;
+        }
+        if (".".equals(segment) || "..".equals(segment) || segment.endsWith(".")) {
+            return false;
+        }
+        for (int i = 0; i < segment.length(); i++) {
+            char c = segment.charAt(i);
+            if (c < 0x20 || c == '\0' || c == '/' || c == '\\') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static File resolveValidatedRelativeTarget(@Nullable File dir, @Nullable String name) throws IOException {
+        if (dir == null || name == null || name.isEmpty() || name.trim().isEmpty()) {
+            throw new IOException("Invalid directory or path name");
+        }
+        if (name.charAt(0) <= ' ' || name.charAt(name.length() - 1) <= ' ') {
+            throw new IOException("Path cannot start or end with whitespace");
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c < 0x20 || c == '\0' || c == '\\') {
+                throw new IOException("Path contains invalid characters");
+            }
+        }
+        if (name.startsWith("/") || name.endsWith("/") || name.contains("//")) {
+            throw new IOException("Invalid relative path: " + name);
+        }
+        for (String segment : name.split("/", -1)) {
+            if (!isValidSingleSegment(segment)) {
+                throw new IOException("Invalid path segment: " + segment);
+            }
+        }
+        String parentCanonical = dir.getCanonicalPath();
+        File target = new File(dir, name);
+        String targetCanonical = target.getCanonicalPath();
+        String prefix = parentCanonical.endsWith(File.separator)
+                ? parentCanonical
+                : parentCanonical + File.separator;
+        if (!targetCanonical.startsWith(prefix)) {
+            throw new IOException("Path escapes parent directory: " + name);
+        }
+        return target;
+    }
+
     @NonNull
     public static File createFile(@Nullable File dir, @Nullable String name) throws IOException {
-        if (dir == null || name == null || name.isEmpty()) {
-            throw new IOException("Invalid directory or file name");
+        File file = resolveValidatedRelativeTarget(dir, name);
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("Could not create parent directories for: " + name);
         }
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-        File file = new File(dir, name);
         if (file.exists()) {
             throw new IOException("File already exists: " + name);
         }
@@ -208,10 +258,7 @@ public final class PlatformFileOps {
     }
 
     public static void createFolder(@Nullable File dir, @Nullable String name) throws IOException {
-        if (dir == null || name == null || name.isEmpty()) {
-            throw new IOException("Invalid directory or folder name");
-        }
-        File folder = new File(dir, name);
+        File folder = resolveValidatedRelativeTarget(dir, name);
         if (folder.exists()) {
             throw new IOException("Folder already exists: " + name);
         }

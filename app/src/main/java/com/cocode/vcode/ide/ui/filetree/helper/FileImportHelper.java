@@ -45,7 +45,7 @@ public class FileImportHelper {
 
                     opManager.updateProgress("Importing Files", "Importing: " + fileName + " (" + current + "/" + total + ")", total, current);
 
-                    File destFile = new File(root, fileName);
+                    File destFile = FileClipboardHelper.resolveUniqueTarget(root, fileName);
                     copyStreamToFile(context, uri, destFile, opManager.getCancelToken());
                 }
             } catch (Exception e) {
@@ -75,7 +75,7 @@ public class FileImportHelper {
             try {
                 if (documentFile != null) {
                     String folderName = documentFile.getName() != null ? documentFile.getName() : "Imported_Folder";
-                    File destDir = new File(root, folderName);
+                    File destDir = FileClipboardHelper.resolveUniqueTarget(root, folderName);
                     if (!destDir.exists()) destDir.mkdirs();
 
                     copyDocumentFileTree(context, documentFile, destDir, opManager.getCancelToken(), opManager, fileCount);
@@ -108,7 +108,7 @@ public class FileImportHelper {
                 if (!newDir.exists()) newDir.mkdirs();
                 copyDocumentFileTree(context, file, newDir, cancelToken, opManager, fileCount);
             } else {
-                File newFile = new File(destDir, name);
+                File newFile = FileClipboardHelper.resolveUniqueTarget(destDir, name);
                 copyStreamToFile(context, file.getUri(), newFile, cancelToken);
                 fileCount[0]++;
                 opManager.updateProgress("Importing Folder", "Importing: " + name + " (" + fileCount[0] + ")", 0, fileCount[0]);
