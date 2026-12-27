@@ -1,20 +1,38 @@
-# JGit Core Reflection Handling Protections
--keep class org.eclipse.jgit.** { *; }
--keep interface org.eclipse.jgit.** { *; }
--dontwarn org.eclipse.jgit.**
+# JGit reflection-safe rules (replaces blanket keep so unused JGit subsystems shrink)
+-keep class * extends org.eclipse.jgit.nls.TranslationBundle {
+    public <init>();
+    public java.lang.String *;
+    public static *** get();
+}
+
+-keepclassmembers enum org.eclipse.jgit.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
 # Preserve serialization naming strategies within underlying compression layers
 -keepclassmembers class org.eclipse.jgit.lib.CoreConfig { *; }
--keep enum org.eclipse.jgit.** { *; }
 
-# Slf4j Logging Bridge Diagnostics Mappings Protections
--keep class org.slf4j.** { *; }
--dontwarn org.slf4j.**
-
-# Prevent obfuscation of JGit internal message bundle localization keys
--keepclassmembers class * extends org.eclipse.jgit.nls.TranslationBundle {
-    public static *** get();
+# Keep JGit ServiceLoader SPI and Config SectionParser implementations
+-keep class * extends org.eclipse.jgit.transport.SshSessionFactory {
+    public <init>();
 }
+-keep class org.eclipse.jgit.transport.ssh.jsch.JschConfigSessionFactory {
+    public <init>();
+}
+-keepclassmembers class * implements org.eclipse.jgit.lib.Config$SectionParser {
+    public <init>();
+}
+-dontwarn org.eclipse.jgit.**
+
+# SLF4J 2.x ServiceLoader binding (slf4j-nop)
+-keep class org.slf4j.nop.NOPServiceProvider {
+    public <init>();
+}
+-keep class * implements org.slf4j.spi.SLF4JServiceProvider {
+    public <init>();
+}
+-dontwarn org.slf4j.**
 
 # JSch (com.github.mwiede:jsch) loads crypto algorithms and auth handlers reflectively by name
 -keep class com.jcraft.jsch.jce.** { *; }
