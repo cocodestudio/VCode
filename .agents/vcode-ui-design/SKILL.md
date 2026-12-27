@@ -20,6 +20,10 @@ Use this skill for **every** UI, layout, Compose screen, XML view, Fragment, Act
 3. **Icon Rule**:
    - **NEVER** import `androidx.compose.material.icons.*` (`material-icons-extended` is not a dependency).
    - Always use `painterResource(id = ...)` with existing vector drawables in `:app` (`R.drawable.ic_*`) or `:ide-editor-ui` (`EditorUiR.drawable.ic_*`).
+   - **Reuse First:** When adding a new UI feature, menu item, sheet, or button that needs an icon, first check existing `ic_*.xml` drawables across `app/src/main/res/drawable/` and `ide-editor-ui/src/main/res/drawable/` for an exact semantic match (respecting `android.nonTransitiveRClass=true` — use the `EditorUiR` alias when referencing `:ide-editor-ui` drawables from `:app`).
+   - **No Semantic Compromises / No Collisions:** Never force an unrelated existing icon (e.g., `ic_code`, `ic_bars`, `ic_globe`, `ic_box`) onto a new concept or assign identical icons to two distinct actions in the same menu or screen just to avoid adding a drawable.
+   - **Request Font Awesome Free Icons:** If no existing drawable fits semantically, stop and tell the user the exact **Font Awesome Free — Classic Solid** icon slug(s) to download as `.svg` (or **Brands** for platform/language marks) and place in `fa_icons/` before wiring the UI.
+   - **Vector XML Standard:** Convert downloaded SVGs losslessly via script to `android:width="24dp"`, `android:height="24dp"`, square viewport (`640x640`, or `<group>`-centered square viewport if non-square), and monochrome `android:fillColor="#FF000000"`. Delete `fa_icons/` after conversion.
 4. **Copywriting Rule**:
    - **Zero hardcoded UI strings** in Kotlin, Java, or XML. Always place strings in `strings.xml` under the matching existing section.
    - Use concise, humanized plain English (4–10 words for descriptions; sentence case without trailing periods on settings subtitles).
