@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.git;
 
 import android.app.Application;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Looper;
 
@@ -9,7 +10,6 @@ import androidx.annotation.Nullable;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import androidx.preference.PreferenceManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
@@ -86,11 +86,16 @@ public class GitViewModel extends AndroidViewModel {
         this.credentialStore = new GitCredentialStore();
     }
 
+    private SharedPreferences getDefaultPreferences() {
+        Application app = getApplication();
+        return app.getSharedPreferences(app.getPackageName() + "_preferences", Context.MODE_PRIVATE);
+    }
+
     /**
      * Resolves the default branch name from shared preferences.
      */
     private String resolveDefaultBranchFromPreferences() {
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getApplication());
+        SharedPreferences prefs = getDefaultPreferences();
         return prefs.getString("gitDefaultBranch", prefs.getString("git_default_branch", "main"));
     }
 
@@ -1023,7 +1028,7 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     private void loadDraftCommitMessage() {
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getApplication());
+        SharedPreferences prefs = getDefaultPreferences();
         draftCommitMessage = prefs.getString(getDraftPrefKey(), "");
     }
 
@@ -1033,13 +1038,13 @@ public class GitViewModel extends AndroidViewModel {
 
     public void setDraftCommitMessage(String message) {
         this.draftCommitMessage = message != null ? message : "";
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getApplication());
+        SharedPreferences prefs = getDefaultPreferences();
         prefs.edit().putString(getDraftPrefKey(), this.draftCommitMessage).apply();
     }
 
     public void clearDraftCommitMessage() {
         this.draftCommitMessage = "";
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getApplication());
+        SharedPreferences prefs = getDefaultPreferences();
         prefs.edit().remove(getDraftPrefKey()).apply();
     }
 }

@@ -17,12 +17,10 @@ appcompat = "1.7.1"
 lifecycleViewmodel = "2.10.0"
 material = "1.13.0"
 orgEclipseJgit = "6.7.0.202309050840-r"
-preference = "1.2.1"
 documentfile = "1.1.0"
 slf4jNop = "2.0.18"
 desugarJdkLibs = "2.1.2"
 orgJson = "20231013"
-slidingpanelayout = "1.2.0"
 profileinstaller = "1.4.1"
 browser = "1.8.0"
 
@@ -45,13 +43,11 @@ lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", versi
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 org-eclipse-jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "orgEclipseJgit" }
 org-eclipse-jgit-ssh-jsch = { module = "org.eclipse.jgit:org.eclipse.jgit.ssh.jsch", version.ref = "orgEclipseJgit" }
-preference = { group = "androidx.preference", name = "preference", version.ref = "preference" }
 documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4jNop" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4jNop" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
-slidingpanelayout = { module = "androidx.slidingpanelayout:slidingpanelayout", version.ref = "slidingpanelayout" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }

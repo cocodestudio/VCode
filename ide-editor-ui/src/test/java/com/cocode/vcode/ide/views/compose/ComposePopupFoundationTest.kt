@@ -199,11 +199,15 @@ class ComposePopupFoundationTest {
     }
 
     @Test
-    fun typographyFallsBackCleanlyWithoutAppAssets() {
+    fun typographyUsesBundledFontsAndFallsBackWhenContextIsNull() {
+        val fallback = VCodeTypography.fromContext(null)
+        assertEquals(FontFamily.Monospace, fallback.codeFontFamily)
+        assertEquals(FontFamily.SansSerif, fallback.uiFontFamily)
+
         val context: Context = RuntimeEnvironment.getApplication()
         val typography = VCodeTypography.fromContext(context)
-        assertEquals(FontFamily.Monospace, typography.codeFontFamily)
-        assertEquals(FontFamily.SansSerif, typography.uiFontFamily)
+        assertNotEquals(FontFamily.Monospace, typography.codeFontFamily)
+        assertNotEquals(FontFamily.SansSerif, typography.uiFontFamily)
     }
 
     @Test

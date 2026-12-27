@@ -3,22 +3,22 @@ package com.cocode.vcode.ide.utils;
 import android.content.Context;
 import android.graphics.Typeface;
 
+import androidx.annotation.FontRes;
+import androidx.core.content.res.ResourcesCompat;
+
+import com.cocode.vcode.ide.editor.ui.R;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Typeface manager and cache for application fonts.
- * Caches loaded fonts (JetBrains Mono for code, Sora for UI) to prevent redundant asset reads.
+ * Caches bundled font resources (JetBrains Mono for code, Sora for UI) to avoid repeated lookups.
  */
 public class FontManager {
 
-    private static final String CODE_REGULAR = "fonts/JetBrainsMono-Regular.ttf";
-    private static final String CODE_BOLD = "fonts/JetBrainsMono-Bold.ttf";
-    private static final String UI_REGULAR = "fonts/Sora-Regular.ttf";
-    private static final String UI_MEDIUM = "fonts/Sora-Medium.ttf";
-    private static final String UI_SEMIBOLD = "fonts/Sora-SemiBold.ttf";
     private static volatile FontManager instance;
-    private final Map<String, Typeface> cache = new ConcurrentHashMap<>();
+    private final Map<Integer, Typeface> cache = new ConcurrentHashMap<>();
 
     private FontManager() {
     }
@@ -37,37 +37,39 @@ public class FontManager {
         return instance;
     }
 
-    private Typeface load(Context ctx, String path) {
-        Typeface cached = cache.get(path);
+    private Typeface load(Context ctx, @FontRes int fontResId, Typeface fallback) {
+        Typeface cached = cache.get(fontResId);
         if (cached != null) return cached;
+        if (ctx == null) return fallback;
         try {
-            Typeface tf = Typeface.createFromAsset(ctx.getApplicationContext().getAssets(), path);
+            Context appCtx = ctx.getApplicationContext();
+            Typeface tf = ResourcesCompat.getFont(appCtx != null ? appCtx : ctx, fontResId);
             if (tf != null) {
-                cache.put(path, tf);
+                cache.put(fontResId, tf);
                 return tf;
             }
-        } catch (Exception ignored) {
+        } catch (RuntimeException ignored) {
         }
-        return Typeface.DEFAULT;
+        return fallback;
     }
 
     public Typeface getCodeFont(Context ctx) {
-        return load(ctx, CODE_REGULAR);
+        return load(ctx, R.font.jetbrains_mono_regular, Typeface.MONOSPACE);
     }
 
     public Typeface getCodeFontBold(Context ctx) {
-        return load(ctx, CODE_BOLD);
+        return load(ctx, R.font.jetbrains_mono_bold, Typeface.MONOSPACE);
     }
 
     public Typeface getUiFont(Context ctx) {
-        return load(ctx, UI_REGULAR);
+        return load(ctx, R.font.sora_regular, Typeface.DEFAULT);
     }
 
     public Typeface getUiMedium(Context ctx) {
-        return load(ctx, UI_MEDIUM);
+        return load(ctx, R.font.sora_medium, Typeface.DEFAULT);
     }
 
     public Typeface getUiSemiBold(Context ctx) {
-        return load(ctx, UI_SEMIBOLD);
+        return load(ctx, R.font.sora_semibold, Typeface.DEFAULT);
     }
 }

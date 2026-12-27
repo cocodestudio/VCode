@@ -96,7 +96,6 @@ dependencies {
     implementation libs.constraintlayout
     implementation libs.activity
     implementation libs.fragment
-    implementation libs.slidingpanelayout
     implementation libs.profileinstaller
     implementation libs.browser
 
@@ -120,7 +119,6 @@ dependencies {
     implementation libs.org.eclipse.jgit
     implementation libs.slf4j.api
     implementation libs.slf4j.nop
-    implementation libs.preference
 
     implementation libs.documentfile
 
