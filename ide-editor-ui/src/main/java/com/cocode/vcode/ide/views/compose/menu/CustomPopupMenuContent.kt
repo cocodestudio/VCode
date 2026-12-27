@@ -1,8 +1,10 @@
 package com.cocode.vcode.ide.views.compose.menu
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +25,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,6 +125,9 @@ fun CustomPopupMenuContent(
                             defaultIconTint = colors.popupTextSecondary,
                             onActionClick = onQuickActionClick
                         )
+                    }
+                    is PopupMenuEntry.SegmentSwitcherRow -> {
+                        SegmentSwitcherStripRow(entry = entry)
                     }
                     PopupMenuEntry.Divider -> {
                         HorizontalDivider(
@@ -229,6 +239,61 @@ private fun QuickActionStripRow(
                     style = VCodeTheme.typography.badge.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentSwitcherStripRow(entry: PopupMenuEntry.SegmentSwitcherRow) {
+    val colors = VCodeTheme.colors
+    var selectedIndex by remember(entry) { mutableIntStateOf(entry.initialSelectedIndex) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        entry.segments.forEachIndexed { index, segment ->
+            if (index > 0) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .size(12.dp),
+                    colorFilter = ColorFilter.tint(colors.textHint)
+                )
+            }
+            val selected = index == selectedIndex
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) colors.accentPrimary.copy(alpha = 0.14f) else colors.bgElevated,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) colors.accentPrimary else colors.popupBorder
+                ),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Tab) {
+                        if (selectedIndex != index) {
+                            selectedIndex = index
+                            entry.onSegmentSelected(index)
+                        }
+                    }
+            ) {
+                Text(
+                    text = segment,
+                    color = if (selected) colors.accentPrimary else colors.popupTextPrimary,
+                    style = VCodeTheme.typography.badge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                 )
             }
         }

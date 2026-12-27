@@ -21,6 +21,7 @@ import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.filetree.FilePathValidator;
+import com.cocode.vcode.ide.data.filetree.FileTreeOptions;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
@@ -53,11 +54,14 @@ public final class FileActionController {
     private final Context appContext;
     private final MutableLiveData<List<FileNode>> fileTreeLiveData;
     private final MutableLiveData<List<File>> refactoredFilesLiveData;
+    private final MutableLiveData<Boolean> fileTreeLoadingLiveData = new MutableLiveData<>(false);
     private final TabSessionCoordinator tabSession;
 
     private File projectRoot;
     private ProjectFileWatcher projectFileWatcher;
     private Runnable pendingAfterTreeRefreshed;
+    private FileTreeOptions fileTreeOptions = FileTreeOptions.DEFAULT;
+    private Set<String> initialExpandedPaths = Collections.emptySet();
     private final AtomicLong treeRefreshGeneration = new AtomicLong(0L);
     private final Runnable refreshFileTreeRunnable = this::executeRefreshFileTree;
 
@@ -120,20 +124,45 @@ public final class FileActionController {
         ExecutorProvider.getInstance().getMainHandler().postDelayed(refreshFileTreeRunnable, 300L);
     }
 
+    public MutableLiveData<Boolean> getFileTreeLoadingLiveData() {
+        return fileTreeLoadingLiveData;
+    }
+
+    public void setFileTreeOptions(@NonNull FileTreeOptions options) {
+        this.fileTreeOptions = options;
+    }
+
+    @NonNull
+    public FileTreeOptions getFileTreeOptions() {
+        return fileTreeOptions;
+    }
+
+    public void setInitialExpandedPaths(@Nullable Set<String> paths) {
+        this.initialExpandedPaths = paths != null ? new HashSet<>(paths) : Collections.emptySet();
+    }
+
     private void executeRefreshFileTree() {
         if (projectRoot == null) return;
         final long generation = treeRefreshGeneration.incrementAndGet();
         Runnable callback = pendingAfterTreeRefreshed;
         Set<String> expandedPaths = new HashSet<>();
-        collectExpandedPaths(fileTreeLiveData.getValue(), expandedPaths);
+        List<FileNode> currentNodes = fileTreeLiveData.getValue();
+        if (currentNodes == null || currentNodes.isEmpty()) {
+            expandedPaths.addAll(initialExpandedPaths);
+        } else {
+            collectExpandedPaths(currentNodes, expandedPaths);
+        }
         File root = projectRoot;
+        FileTreeOptions optionsSnapshot = fileTreeOptions;
+        fileTreeLoadingLiveData.postValue(true);
         ExecutorProvider.getInstance().runOnIo(() -> {
-            List<FileNode> nodes = FileUtils.buildFileTree(root, expandedPaths);
+            List<FileNode> nodes = FileUtils.buildFileTree(root, expandedPaths, optionsSnapshot);
             ExecutorProvider.getInstance().runOnMain(() -> {
                 if (treeRefreshGeneration.get() != generation) {
                     return;
                 }
                 fileTreeLiveData.setValue(nodes);
+                fileTreeLoadingLiveData.setValue(false);
                 if (callback != null) callback.run();
             });
         });

@@ -489,21 +489,40 @@ public class FileUtils {
      * Builds a {@link FileNode} tree scanning the project root and any currently expanded directories.
      */
     public static List<FileNode> buildFileTree(File root, @Nullable Set<String> expandedPaths) {
-        return FileTreeBuilder.buildTree(root, expandedPaths, FileTreeOptions.DEFAULT);
+        return buildFileTree(root, expandedPaths, FileTreeOptions.DEFAULT);
+    }
+
+    /**
+     * Builds a {@link FileNode} tree honoring the provided {@link FileTreeOptions}.
+     */
+    public static List<FileNode> buildFileTree(File root,
+                                               @Nullable Set<String> expandedPaths,
+                                               @Nullable FileTreeOptions options) {
+        return FileTreeBuilder.buildTree(root, expandedPaths, options != null ? options : FileTreeOptions.DEFAULT);
     }
 
     /**
      * Lazily loads direct depth-1 child nodes for a specific directory.
      */
     public static List<FileNode> buildDirectoryChildren(File dir, int depth) {
-        return buildDirectoryChildren(dir, dir, depth);
+        return buildDirectoryChildren(dir, dir, depth, FileTreeOptions.DEFAULT);
     }
 
     /**
      * Lazily loads direct depth-1 child nodes with relative paths computed against {@code root}.
      */
     public static List<FileNode> buildDirectoryChildren(@Nullable File root, File dir, int depth) {
-        return FileTreeBuilder.buildDirectoryChildren(root, dir, depth, FileTreeOptions.DEFAULT);
+        return buildDirectoryChildren(root, dir, depth, FileTreeOptions.DEFAULT);
+    }
+
+    /**
+     * Lazily loads direct depth-1 child nodes with relative paths and custom {@link FileTreeOptions}.
+     */
+    public static List<FileNode> buildDirectoryChildren(@Nullable File root,
+                                                        File dir,
+                                                        int depth,
+                                                        @Nullable FileTreeOptions options) {
+        return FileTreeBuilder.buildDirectoryChildren(root, dir, depth, options != null ? options : FileTreeOptions.DEFAULT);
     }
 
     /**

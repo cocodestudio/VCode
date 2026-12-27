@@ -322,6 +322,22 @@ class CustomPopupMenu(
     }
 
     /**
+     * Adds a horizontally scrollable segment switcher chip row (used for compact folder chains)
+     * that updates selection in place without dismissing the popup.
+     */
+    fun addSegmentSwitcherRow(
+        segments: List<String>,
+        initialSelectedIndex: Int,
+        onSegmentSelected: (Int) -> Unit
+    ): CustomPopupMenu {
+        if (segments.isEmpty()) return this
+        val clamped = initialSelectedIndex.coerceIn(0, segments.lastIndex)
+        entries.add(PopupMenuEntry.SegmentSwitcherRow(segments, clamped, onSegmentSelected))
+        syncEntriesState()
+        return this
+    }
+
+    /**
      * Adds a Java-friendly single quick-action tile entry helper by wrapping an action callback.
      */
     @JvmOverloads
@@ -506,6 +522,7 @@ class CustomPopupMenu(
             is PopupMenuEntry.ActionItem -> entry.title
             is PopupMenuEntry.ToggleItem -> entry.title
             is PopupMenuEntry.QuickActionRow -> null
+            is PopupMenuEntry.SegmentSwitcherRow -> null
             PopupMenuEntry.Divider -> null
         }
     }
@@ -730,6 +747,7 @@ class CustomPopupMenu(
                 is PopupMenuEntry.ActionItem,
                 is PopupMenuEntry.ToggleItem -> ViewDisplayUtils.dpToPx(context, 42f)
                 is PopupMenuEntry.QuickActionRow -> ViewDisplayUtils.dpToPx(context, 60f)
+                is PopupMenuEntry.SegmentSwitcherRow -> ViewDisplayUtils.dpToPx(context, 44f)
                 PopupMenuEntry.Divider -> ViewDisplayUtils.dpToPx(context, 9f)
             }
         }

@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -57,6 +58,7 @@ import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.git.core.GitRepository
 import com.cocode.vcode.ide.git.model.FileStatus
 import com.cocode.vcode.ide.ui.git.compose.GitUiLogic
+import com.cocode.vcode.ide.ui.util.FileIconHelper
 import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.io.File
@@ -293,6 +295,10 @@ private fun FileTreeGitActionsSheet(
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val context = LocalContext.current
+                val iconSpec = remember(fileName, isDirectory) {
+                    FileIconHelper.resolveFileIconSpec(context, fileName, isDirectory)
+                }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -301,11 +307,9 @@ private fun FileTreeGitActionsSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(
-                            id = if (isDirectory) R.drawable.ic_folder_plus else EditorUiR.drawable.ic_file_lines
-                        ),
+                        painter = painterResource(id = iconSpec.iconResId),
                         contentDescription = null,
-                        tint = colors.accentPrimary,
+                        tint = iconSpec.tintColorInt?.let { Color(it) } ?: Color.Unspecified,
                         modifier = Modifier.size(18.dp)
                     )
                 }

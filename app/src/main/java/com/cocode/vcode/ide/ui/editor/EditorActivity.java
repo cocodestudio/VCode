@@ -50,6 +50,7 @@ import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
 import com.cocode.vcode.ide.ui.editor.viewer.WebPreviewViewer;
 import com.cocode.vcode.ide.ui.filetree.FileTreeFragment;
+import com.cocode.vcode.ide.ui.filetree.FileTreeStatePrefs;
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem;
 import com.cocode.vcode.ide.ui.sheets.common.IconTintMode;
 import com.cocode.vcode.ide.ui.sheets.common.InputFieldSpec;
@@ -121,6 +122,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean hasPausedOnce = false;
     private boolean hasReportedFullyDrawn = false;
     private boolean stage2Started = false;
+    private boolean tabletPanePinned = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -210,6 +212,10 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                FileTreeFragment treeFragment = findFileTreeFragment();
+                if (treeFragment != null && treeFragment.exitSelectionModeIfActive()) {
+                    return;
+                }
                 if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
                     binding.drawerLayout.closeDrawer(GravityCompat.START);
                     return;
@@ -297,12 +303,71 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         }
     }
 
+    private boolean isTabletDevice() {
+        return getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
+    @Nullable
+    private FileTreeFragment findFileTreeFragment() {
+        Fragment pinned = getSupportFragmentManager().findFragmentById(binding.pinnedExplorerContainer.getId());
+        if (pinned instanceof FileTreeFragment) return (FileTreeFragment) pinned;
+        Fragment modal = getSupportFragmentManager().findFragmentById(binding.drawerContainer.getId());
+        return modal instanceof FileTreeFragment ? (FileTreeFragment) modal : null;
+    }
+
     private void setupFragments() {
-        if (getSupportFragmentManager().findFragmentById(binding.drawerContainer.getId()) == null) {
-            FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
-            ft.replace(binding.drawerContainer.getId(), new FileTreeFragment());
-            ft.commit();
+        boolean shouldPin = isTabletDevice()
+                && !externalSingleFileMode
+                && new FileTreeStatePrefs(this).isTabletPanePinned();
+        applyTabletPinnedPane(shouldPin, false);
+    }
+
+    private void applyTabletPinnedPane(boolean pin, boolean persist) {
+        boolean eligible = isTabletDevice() && !externalSingleFileMode;
+        boolean effectivePin = eligible && pin;
+        tabletPanePinned = effectivePin;
+        if (persist && eligible) {
+            new FileTreeStatePrefs(this).setTabletPanePinned(effectivePin);
         }
+
+        int targetId = effectivePin
+                ? binding.pinnedExplorerContainer.getId()
+                : binding.drawerContainer.getId();
+        int otherId = effectivePin
+                ? binding.drawerContainer.getId()
+                : binding.pinnedExplorerContainer.getId();
+
+        Fragment existingAtTarget = getSupportFragmentManager().findFragmentById(targetId);
+        Fragment existingAtOther = getSupportFragmentManager().findFragmentById(otherId);
+
+        if (existingAtTarget == null) {
+            FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
+            if (existingAtOther instanceof FileTreeFragment) {
+                ft.remove(existingAtOther);
+            }
+            ft.replace(targetId, new FileTreeFragment());
+            ft.commitAllowingStateLoss();
+        }
+
+        if (effectivePin) {
+            if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                binding.drawerLayout.closeDrawer(GravityCompat.START, false);
+            }
+            binding.pinnedExplorerContainer.setVisibility(View.VISIBLE);
+            binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        } else {
+            binding.pinnedExplorerContainer.setVisibility(View.GONE);
+            binding.drawerLayout.setDrawerLockMode(
+                    externalSingleFileMode ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED
+            );
+        }
+
+        binding.getRoot().post(() -> {
+            FileTreeFragment tree = findFileTreeFragment();
+            if (tree != null) {
+                tree.syncTabletPinState(eligible, effectivePin);
+            }
+        });
     }
 
     private void observeGitGutterUpdates() {
@@ -351,6 +416,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             if (codeEditText != null) codeEditText.clearFocus();
             if (viewModel.isExternalSingleFileMode()) {
                 showExternalFileActionSheet(null);
+            } else if (isTabletDevice() && tabletPanePinned) {
+                applyTabletPinnedPane(false, true);
             } else {
                 binding.drawerLayout.openDrawer(GravityCompat.START);
             }
@@ -823,6 +890,23 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     public void toggleReadOnly() { viewerCoordinator.toggleReadOnly(); }
     @Override public void onFileSelected(FileNode fileNode) { dialogRouter.onFileSelected(fileNode, false); }
     @Override public void onFindInFile(FileNode fileNode) { dialogRouter.onFileSelected(fileNode, true); }
+    @Override public void onTabSelectedFromExplorer(int index) {
+        if (viewerCoordinator != null) {
+            viewerCoordinator.switchToTab(index);
+        }
+        if (!tabletPanePinned && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+        }
+    }
+    @Override public void onTabCloseFromExplorer(int index) {
+        if (viewerCoordinator != null) {
+            viewerCoordinator.saveCurrentEditorState();
+            viewerCoordinator.handleTabClose(index);
+        }
+    }
+    @Override public void onTabletPanePinChanged(boolean pinned) {
+        applyTabletPinnedPane(pinned, true);
+    }
     public void jumpToPosition(int line, int column) { viewerCoordinator.jumpToPosition(line, column); }
     public void jumpToPosition(File file, int line, int column) { viewerCoordinator.jumpToPosition(file, line, column); }
     public void jumpToLine(int line) { jumpToPosition(line, 1); }

@@ -15,6 +15,7 @@ import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.data.filetree.FileTreeOptions;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.model.FileNode;
@@ -173,6 +174,10 @@ public class EditorViewModel extends ViewModel {
     public ProjectRepository getProjectRepository() { return projectRepo; }
 
     public LiveData<List<FileNode>> getFileTree() { return fileTreeLiveData; }
+    public LiveData<Boolean> getFileTreeLoading() { return fileActions.getFileTreeLoadingLiveData(); }
+    public void setFileTreeOptions(FileTreeOptions options) { if (options != null) fileActions.setFileTreeOptions(options); }
+    public FileTreeOptions getFileTreeOptions() { return fileActions.getFileTreeOptions(); }
+    public void setInitialExpandedPaths(@Nullable Set<String> paths) { fileActions.setInitialExpandedPaths(paths); }
     public File getProjectRoot() { return projectRoot; }
     public LiveData<List<EditorFile>> getOpenFiles() { return openFilesLiveData; }
     public LiveData<List<File>> getRefactoredFiles() { return refactoredFilesLiveData; }

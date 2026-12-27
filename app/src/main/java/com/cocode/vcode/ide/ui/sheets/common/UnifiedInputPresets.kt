@@ -40,6 +40,10 @@ object UnifiedInputPresets {
         fun onCreateFolder(folderName: String)
     }
 
+    fun interface NewFolderAtCallback {
+        fun onCreateFolder(targetDir: File, folderName: String)
+    }
+
     fun interface GoToLineCallback {
         fun onGoToLine(line: Int)
     }
@@ -188,15 +192,39 @@ object UnifiedInputPresets {
         parentDir: File,
         callback: NewFolderCallback
     ) {
+        showNewFolder(manager, context, projectRoot, projectName, parentDir) { _, folderName ->
+            callback.onCreateFolder(folderName)
+        }
+    }
+
+    @JvmStatic
+    fun showNewFolder(
+        manager: FragmentManager,
+        context: Context,
+        projectRoot: File?,
+        projectName: String?,
+        parentDir: File,
+        callback: NewFolderAtCallback
+    ) {
         val relativePath = if (projectRoot != null) FileUtils.getRelativePath(projectRoot, parentDir) else ""
-        val segments = buildList {
-            val rootLabel = projectName?.takeIf { it.isNotBlank() } ?: projectRoot?.name.orEmpty()
-            if (rootLabel.isNotEmpty()) add(rootLabel)
-            relativePath.split('/', '\\')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .forEach { add(it) }
-        }.ifEmpty { null }
+        val dirChain = ArrayList<File>()
+        val segments = ArrayList<String>()
+        val rootLabel = projectName?.takeIf { it.isNotBlank() } ?: projectRoot?.name.orEmpty()
+        if (projectRoot != null && rootLabel.isNotEmpty()) {
+            dirChain.add(projectRoot)
+            segments.add(rootLabel)
+        }
+        var current = projectRoot
+        relativePath.split('/', '\\')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { seg ->
+                if (current != null) {
+                    current = File(current, seg)
+                    dirChain.add(current!!)
+                }
+                segments.add(seg)
+            }
 
         val config = InputSheetConfig(
             requestKey = "unified_new_folder",
@@ -213,13 +241,19 @@ object UnifiedInputPresets {
                 )
             ),
             positiveLabel = context.getString(R.string.vcode_create_folder),
-            breadcrumbSegments = segments
+            breadcrumbSegments = segments.ifEmpty { null },
+            allowBackwardBreadcrumbTrim = dirChain.size > 1
         )
         UnifiedInputBottomSheet.newInstance(config)
-            .setOnSubmitListener { values ->
+            .setOnSubmitWithDepthListener { activeCount, values ->
                 val folderName = values[KEY_VALUE].orEmpty()
                 if (folderName.isNotEmpty()) {
-                    callback.onCreateFolder(folderName)
+                    val targetDir = if (dirChain.isNotEmpty() && activeCount in 1..dirChain.size) {
+                        dirChain[activeCount - 1]
+                    } else {
+                        parentDir
+                    }
+                    callback.onCreateFolder(targetDir, folderName)
                 }
             }
             .show(manager, "UnifiedNewFolderBottomSheet")

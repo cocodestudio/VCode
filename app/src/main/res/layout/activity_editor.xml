@@ -11,7 +11,20 @@
         android:id="@+id/main_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/pinned_explorer_container"
+            android:layout_width="@dimen/vcode_file_drawer_width"
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurfaceContainerLowest"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
         <com.google.android.material.appbar.AppBarLayout
             android:layout_width="match_parent"
@@ -233,6 +246,7 @@
             android:layout="@layout/view_quick_symbol_bar_stub"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+        </LinearLayout>
     </LinearLayout>
 
     <FrameLayout

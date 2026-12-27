@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +34,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +51,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -259,7 +264,8 @@ data class InputSheetConfig @JvmOverloads constructor(
     val secondaryActionLabel: String? = null,
     val secondaryActionDestructive: Boolean = false,
     val breadcrumbSegments: List<String>? = null,
-    val dismissIfUnchanged: Boolean = false
+    val dismissIfUnchanged: Boolean = false,
+    val allowBackwardBreadcrumbTrim: Boolean = false
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -271,7 +277,8 @@ data class InputSheetConfig @JvmOverloads constructor(
         secondaryActionLabel = parcel.readString(),
         secondaryActionDestructive = parcel.readByte() != 0.toByte(),
         breadcrumbSegments = parcel.createStringArrayList(),
-        dismissIfUnchanged = parcel.readByte() != 0.toByte()
+        dismissIfUnchanged = parcel.readByte() != 0.toByte(),
+        allowBackwardBreadcrumbTrim = parcel.readByte() != 0.toByte()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -284,6 +291,7 @@ data class InputSheetConfig @JvmOverloads constructor(
         parcel.writeByte(if (secondaryActionDestructive) 1 else 0)
         parcel.writeStringList(breadcrumbSegments)
         parcel.writeByte(if (dismissIfUnchanged) 1 else 0)
+        parcel.writeByte(if (allowBackwardBreadcrumbTrim) 1 else 0)
     }
 
     override fun describeContents(): Int = 0
@@ -309,11 +317,21 @@ class UnifiedInputBottomSheet : BaseBottomSheetDialogFragment() {
         fun onSecondaryAction()
     }
 
+    fun interface OnSubmitWithDepthListener {
+        fun onSubmit(activeSegmentCount: Int, values: Map<String, String>)
+    }
+
     private var onSubmitListener: OnSubmitListener? = null
+    private var onSubmitWithDepthListener: OnSubmitWithDepthListener? = null
     private var onSecondaryActionListener: OnSecondaryActionListener? = null
 
     fun setOnSubmitListener(listener: OnSubmitListener?): UnifiedInputBottomSheet {
         this.onSubmitListener = listener
+        return this
+    }
+
+    fun setOnSubmitWithDepthListener(listener: OnSubmitWithDepthListener?): UnifiedInputBottomSheet {
+        this.onSubmitWithDepthListener = listener
         return this
     }
 
@@ -346,12 +364,14 @@ class UnifiedInputBottomSheet : BaseBottomSheetDialogFragment() {
                     if (config != null) {
                         UnifiedInputSheetContent(
                             config = config,
-                            onSubmit = { values ->
+                            onSubmit = { activeSegmentCount, values ->
                                 val resultBundle = Bundle().apply {
                                     putString(RESULT_ACTION, ACTION_SUBMIT)
+                                    putInt(RESULT_BREADCRUMB_DEPTH, activeSegmentCount)
                                     values.forEach { (k, v) -> putString(k, v) }
                                 }
                                 parentFragmentManager.setFragmentResult(config.requestKey, resultBundle)
+                                onSubmitWithDepthListener?.onSubmit(activeSegmentCount, values)
                                 onSubmitListener?.onSubmit(values)
                                 dismiss()
                             },
@@ -374,8 +394,22 @@ class UnifiedInputBottomSheet : BaseBottomSheetDialogFragment() {
     companion object {
         private const val ARG_CONFIG = "arg_input_sheet_config"
         const val RESULT_ACTION = "result_action"
+        const val RESULT_BREADCRUMB_DEPTH = "result_breadcrumb_depth"
         const val ACTION_SUBMIT = "submit"
         const val ACTION_SECONDARY = "secondary"
+
+        /**
+         * Pure helper for backward-only breadcrumb trimming. Clicking a segment before
+         * the current leaf shrinks the visible count permanently; clicking the leaf is a no-op.
+         */
+        @JvmStatic
+        fun trimBreadcrumbDepth(currentCount: Int, clickedIndex: Int): Int {
+            if (currentCount <= 1) return currentCount.coerceAtLeast(0)
+            if (clickedIndex < 0 || clickedIndex >= currentCount - 1) {
+                return currentCount
+            }
+            return clickedIndex + 1
+        }
 
         @JvmStatic
         fun newInstance(config: InputSheetConfig): UnifiedInputBottomSheet {
@@ -391,7 +425,7 @@ class UnifiedInputBottomSheet : BaseBottomSheetDialogFragment() {
 @Composable
 private fun UnifiedInputSheetContent(
     config: InputSheetConfig,
-    onSubmit: (Map<String, String>) -> Unit,
+    onSubmit: (Int, Map<String, String>) -> Unit,
     onSecondaryAction: () -> Unit,
     onDismissUnchanged: () -> Unit
 ) {
@@ -399,6 +433,11 @@ private fun UnifiedInputSheetContent(
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    val initialSegments = config.breadcrumbSegments.orEmpty()
+    var activeSegmentCount by rememberSaveable(config.requestKey, initialSegments.size) {
+        mutableIntStateOf(initialSegments.size)
+    }
 
     val fieldStates = remember(config) {
         mutableStateListOf<TextFieldValue>().apply {
@@ -450,7 +489,7 @@ private fun UnifiedInputSheetContent(
         for (i in config.fields.indices) {
             values[config.fields[i].key] = fieldStates[i].text.trim()
         }
-        onSubmit(values)
+        onSubmit(activeSegmentCount, values)
     }
 
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
@@ -501,9 +540,13 @@ private fun UnifiedInputSheetContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Optional compact breadcrumb strip (e.g., NewFolderBottomSheet)
-        val segments = config.breadcrumbSegments
-        if (!segments.isNullOrEmpty()) {
+        // Optional compact breadcrumb strip (supports backward-only trimming when enabled)
+        val visibleSegments = if (config.allowBackwardBreadcrumbTrim && initialSegments.isNotEmpty()) {
+            initialSegments.take(activeSegmentCount.coerceIn(1, initialSegments.size))
+        } else {
+            initialSegments
+        }
+        if (visibleSegments.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = colors.bgCard,
@@ -518,7 +561,7 @@ private fun UnifiedInputSheetContent(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    segments.forEachIndexed { index, segment ->
+                    visibleSegments.forEachIndexed { index, segment ->
                         if (index > 0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
@@ -529,11 +572,26 @@ private fun UnifiedInputSheetContent(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
+                        val canTrimToThis = config.allowBackwardBreadcrumbTrim && index < visibleSegments.lastIndex
+                        val chipModifier = if (canTrimToThis) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button) {
+                                    activeSegmentCount = UnifiedInputBottomSheet.trimBreadcrumbDepth(
+                                        activeSegmentCount,
+                                        index
+                                    )
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        } else {
+                            Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                        }
                         Text(
                             text = segment,
-                            style = if (index == segments.lastIndex) typography.fieldLabel else typography.description,
-                            color = if (index == segments.lastIndex) colors.textPrimary else colors.textSecondary,
-                            maxLines = 1
+                            style = if (index == visibleSegments.lastIndex) typography.fieldLabel else typography.description,
+                            color = if (index == visibleSegments.lastIndex) colors.textPrimary else colors.textSecondary,
+                            maxLines = 1,
+                            modifier = chipModifier
                         )
                     }
                 }

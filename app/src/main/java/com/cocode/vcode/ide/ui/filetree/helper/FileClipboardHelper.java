@@ -11,9 +11,11 @@ import com.cocode.vcode.ide.utils.FileOperationManager;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Helper for cut, copy, and paste clipboard operations on files and folders.
+ * Helper for cut, copy, and paste clipboard operations on single or multiple files and folders.
  */
 public class FileClipboardHelper {
 
@@ -86,6 +88,90 @@ public class FileClipboardHelper {
         });
     }
 
+    /**
+     * Copies or moves multiple items into {@code destinationDir} off the main thread,
+     * skipping invalid/self-descendant targets and resolving unique names on collision.
+     */
+    public static void performPasteMultiple(Context context,
+                                            List<File> sources,
+                                            boolean isCut,
+                                            File destinationDir,
+                                            MultiPasteCallback callback) {
+        if (sources == null || sources.isEmpty() || destinationDir == null) return;
+
+        for (File src : sources) {
+            if (src != null && src.isDirectory() && FilePathValidator.isSameOrDescendant(src, destinationDir)) {
+                Toast.makeText(context, R.string.vcode_cannot_paste_into_self, Toast.LENGTH_SHORT).show();
+                if (callback != null) callback.onMultiPasteComplete(false, new ArrayList<>(), new ArrayList<>());
+                return;
+            }
+        }
+
+        FileOperationManager opManager = FileOperationManager.getInstance(context);
+        opManager.startOperation("Pasting...");
+
+        List<File> sourcesCopy = new ArrayList<>(sources);
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            List<File> movedSources = new ArrayList<>();
+            List<File> movedTargets = new ArrayList<>();
+            boolean allOk = true;
+            try {
+                FileUtils.ProgressListener listener = getProgressListener(opManager);
+                DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+                for (File source : sourcesCopy) {
+                    if (opManager.getCancelToken().get()) {
+                        allOk = false;
+                        break;
+                    }
+                    if (source == null || !source.exists()) {
+                        allOk = false;
+                        continue;
+                    }
+                    if (source.isDirectory() && FilePathValidator.isSameOrDescendant(source, destinationDir)) {
+                        allOk = false;
+                        continue;
+                    }
+                    File target = resolveUniqueTarget(destinationDir, source.getName());
+                    boolean ok;
+                    if (isCut) {
+                        ok = source.renameTo(target);
+                        if (!ok) {
+                            ok = source.isDirectory()
+                                    ? FileUtils.copyDirectory(source, target, opManager.getCancelToken(), listener) && FileUtils.deleteRecursive(source)
+                                    : FileUtils.copyFile(source, target, opManager.getCancelToken(), listener) && source.delete();
+                        }
+                    } else {
+                        ok = source.isDirectory()
+                                ? FileUtils.copyDirectory(source, target, opManager.getCancelToken(), listener)
+                                : FileUtils.copyFile(source, target, opManager.getCancelToken(), listener);
+                    }
+                    if (ok) {
+                        movedSources.add(source);
+                        movedTargets.add(target);
+                        vfs.invalidateDirectory(destinationDir);
+                        if (isCut) {
+                            vfs.invalidateDirectory(source.getParentFile());
+                            if (source.isDirectory()) {
+                                vfs.invalidateDirectory(source);
+                            }
+                        }
+                    } else {
+                        allOk = false;
+                    }
+                }
+            } catch (Exception e) {
+                android.util.Log.e("VCode", "Multi paste failed", e);
+                allOk = false;
+            } finally {
+                final boolean finalOk = allOk && !movedTargets.isEmpty();
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    opManager.finishOperation("Paste", finalOk ? "Pasted successfully" : "Paste failed or cancelled", finalOk);
+                    if (callback != null) callback.onMultiPasteComplete(finalOk, movedSources, movedTargets);
+                });
+            }
+        });
+    }
+
     private static FileUtils.ProgressListener getProgressListener(FileOperationManager opManager) {
         long[] bytesCopied = new long[]{0};
         long[] lastUpdate = new long[]{0};
@@ -125,5 +211,9 @@ public class FileClipboardHelper {
 
     public interface PasteCallback {
         void onPasteComplete(boolean success, File source, File target);
+    }
+
+    public interface MultiPasteCallback {
+        void onMultiPasteComplete(boolean success, List<File> sources, List<File> targets);
     }
 }

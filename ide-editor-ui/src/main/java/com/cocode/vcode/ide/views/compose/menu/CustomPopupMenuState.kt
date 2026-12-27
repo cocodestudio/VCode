@@ -55,6 +55,13 @@ sealed interface PopupMenuEntry {
     ) : PopupMenuEntry
 
     @Immutable
+    data class SegmentSwitcherRow(
+        val segments: List<String>,
+        val initialSelectedIndex: Int,
+        val onSegmentSelected: (Int) -> Unit
+    ) : PopupMenuEntry
+
+    @Immutable
     data object Divider : PopupMenuEntry
 }
 

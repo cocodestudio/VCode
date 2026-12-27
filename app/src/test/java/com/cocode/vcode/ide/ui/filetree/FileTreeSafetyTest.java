@@ -1,12 +1,9 @@
 package com.cocode.vcode.ide.ui.filetree;
 
 import android.app.Activity;
-import android.view.LayoutInflater;
-import android.widget.FrameLayout;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.data.model.FileNode;
-import com.cocode.vcode.ide.databinding.ItemFileTreeNodeBinding;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.ui.filetree.helper.FileClipboardHelper;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -64,17 +61,16 @@ public class FileTreeSafetyTest {
         adapter.setClipboardState(folder, true);
         adapter.setGitStatuses(Collections.singletonMap("components/Button.kt", FileStatus.Type.UNSTAGED_MODIFIED));
 
-        ItemFileTreeNodeBinding binding = ItemFileTreeNodeBinding.inflate(
-                LayoutInflater.from(activity), new FrameLayout(activity), false);
-        FileTreeAdapter.FileViewHolder holder = new FileTreeAdapter.FileViewHolder(binding, adapter);
+        FileTreeRowView rowView = new FileTreeRowView(activity, 16);
+        FileTreeAdapter.NodeViewHolder holder = new FileTreeAdapter.NodeViewHolder(rowView, adapter);
 
         FileNode childNode = new FileNode(child, 2, false, "components/Button.kt", child.lastModified(), true);
-        holder.bind(childNode);
+        holder.bind(new FileTreeAdapter.TreeDisplayItem.NodeItem(childNode, false, ""));
 
         assertEquals(
                 "Descendant of cut folder must keep CUT_OPACITY after Git status binding",
                 FileTreeAdapter.CUT_OPACITY,
-                binding.getRoot().getAlpha(),
+                rowView.getAlpha(),
                 0.001f
         );
     }
