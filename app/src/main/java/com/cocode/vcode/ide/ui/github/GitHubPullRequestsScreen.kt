@@ -224,7 +224,7 @@ fun GitHubPullRequestsScreen(
             filtered.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     VCodeEmptyState(
-                        iconRes = R.drawable.ic_code_merge,
+                        iconRes = R.drawable.ic_code_pull_request,
                         title = stringResource(R.string.vcode_github_prs_empty)
                     )
                 }
@@ -445,7 +445,7 @@ private fun PullRequestDetailSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                        painter = painterResource(id = R.drawable.ic_arrow_up_right_from_square),
                         contentDescription = stringResource(R.string.vcode_git_open_on_github),
                         tint = colors.accentPrimary,
                         modifier = Modifier.size(18.dp)
@@ -504,7 +504,7 @@ private fun PullRequestDetailSheet(
                         val items = listOf(
                             ActionItem("approve", context.getString(R.string.vcode_github_pr_review_approve), null, R.drawable.ic_check, IconTintMode.DEFAULT),
                             ActionItem("request", context.getString(R.string.vcode_github_pr_review_request_changes), null, EditorUiR.drawable.ic_triangle_exclamation, IconTintMode.ERROR),
-                            ActionItem("comment", context.getString(R.string.vcode_github_pr_review_comment), null, EditorUiR.drawable.ic_file_lines, IconTintMode.DEFAULT)
+                            ActionItem("comment", context.getString(R.string.vcode_github_pr_review_comment), null, R.drawable.ic_comment, IconTintMode.DEFAULT)
                         )
                         val cfg = OptionsSheetConfig("pr_review", context.getString(R.string.vcode_github_pr_review), null, OptionsLayoutStyle.LIST, items)
                         UnifiedOptionsBottomSheet.newInstance(cfg)
@@ -545,8 +545,8 @@ private fun PullRequestDetailSheet(
                         onClick = {
                             val items = listOf(
                                 ActionItem("merge", context.getString(R.string.vcode_github_pr_merge_commit), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
-                                ActionItem("squash", context.getString(R.string.vcode_github_pr_merge_squash), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
-                                ActionItem("rebase", context.getString(R.string.vcode_github_pr_merge_rebase), null, R.drawable.ic_code_branch, IconTintMode.DEFAULT)
+                                ActionItem("squash", context.getString(R.string.vcode_github_pr_merge_squash), null, R.drawable.ic_layer_group, IconTintMode.DEFAULT),
+                                ActionItem("rebase", context.getString(R.string.vcode_github_pr_merge_rebase), null, R.drawable.ic_code_commit, IconTintMode.DEFAULT)
                             )
                             val cfg = OptionsSheetConfig("pr_merge", context.getString(R.string.vcode_github_pr_merge), null, OptionsLayoutStyle.LIST, items)
                             UnifiedOptionsBottomSheet.newInstance(cfg)

@@ -139,7 +139,7 @@ class CommitDetailsActivity : BaseActivity() {
                                 getString(R.string.vcode_checkout_branch),
                                 getString(EditorUiR.string.vcode_action_cancel),
                                 false,
-                                R.drawable.ic_code_branch
+                                R.drawable.ic_code_commit
                             )
                             UnifiedConfirmDialog.newInstance(confirm)
                                 .setOnConfirmListener { viewModel.checkoutDetached() }
@@ -267,7 +267,7 @@ private fun CommitDetailsRoot(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                        painter = painterResource(id = R.drawable.ic_arrow_up_right_from_square),
                         contentDescription = stringResource(R.string.vcode_git_open_on_github),
                         tint = colors.accentPrimary,
                         modifier = Modifier.size(18.dp)

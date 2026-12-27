@@ -230,7 +230,7 @@ fun PreviewToolbar(
                         },
                         leadingIcon = {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_trash),
+                                painter = painterResource(id = R.drawable.ic_broom),
                                 contentDescription = null,
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(16.dp)
@@ -252,7 +252,7 @@ fun PreviewToolbar(
                         },
                         leadingIcon = {
                             Icon(
-                                painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                                painter = painterResource(id = R.drawable.ic_arrow_up_right_from_square),
                                 contentDescription = null,
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(16.dp)
@@ -273,7 +273,7 @@ fun PreviewToolbar(
                         },
                         leadingIcon = {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_link),
+                                painter = painterResource(id = R.drawable.ic_share_nodes),
                                 contentDescription = null,
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(16.dp)

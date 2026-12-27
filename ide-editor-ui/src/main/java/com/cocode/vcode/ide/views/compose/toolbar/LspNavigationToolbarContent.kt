@@ -64,7 +64,7 @@ fun LspNavigationToolbarContent(
             add(ToolbarActionSpec("rename", R.drawable.ic_pen, R.string.vcode_action_rename))
         }
         if (state.showHover) {
-            add(ToolbarActionSpec("hover", R.drawable.ic_info, R.string.vcode_action_hover_doc))
+            add(ToolbarActionSpec("hover", R.drawable.ic_book_open, R.string.vcode_action_hover_doc))
         }
     }
 

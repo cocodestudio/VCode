@@ -464,7 +464,7 @@ internal fun showRepoActionsSheet(
                     else R.string.vcode_git_star_repository
                 ),
                 null,
-                R.drawable.ic_check,
+                R.drawable.ic_star,
                 IconTintMode.DEFAULT
             )
         )
@@ -473,7 +473,7 @@ internal fun showRepoActionsSheet(
                 "fork",
                 context.getString(R.string.vcode_git_fork_repository),
                 null,
-                R.drawable.ic_code_branch,
+                R.drawable.ic_code_fork,
                 IconTintMode.DEFAULT
             )
         )
@@ -514,7 +514,7 @@ internal fun showRepoActionsSheet(
                 "open_browser",
                 context.getString(R.string.vcode_git_open_in_browser),
                 null,
-                EditorUiR.drawable.ic_globe,
+                R.drawable.ic_arrow_up_right_from_square,
                 IconTintMode.DEFAULT
             )
         )

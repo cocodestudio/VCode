@@ -150,9 +150,9 @@ fun GitBranchScreen(
 
     val showMergeConfirm: (String) -> Unit = { sourceBranch ->
         val modeItems = listOf(
-            ActionItem("default", context.getString(R.string.vcode_git_merge_default), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
+            ActionItem("default", context.getString(R.string.vcode_git_merge_default), null, R.drawable.ic_forward_fast, IconTintMode.DEFAULT),
             ActionItem("no_ff", context.getString(R.string.vcode_git_merge_no_ff), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT),
-            ActionItem("squash", context.getString(R.string.vcode_git_merge_squash), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT)
+            ActionItem("squash", context.getString(R.string.vcode_git_merge_squash), null, R.drawable.ic_layer_group, IconTintMode.DEFAULT)
         )
         val config = OptionsSheetConfig(
             "merge_mode_picker",
@@ -243,7 +243,7 @@ fun GitBranchScreen(
                         "checkout",
                         context.getString(R.string.vcode_checkout_branch),
                         null,
-                        R.drawable.ic_right_from_bracket,
+                        R.drawable.ic_right_to_bracket,
                         IconTintMode.DEFAULT
                     )
                 )
@@ -267,7 +267,7 @@ fun GitBranchScreen(
                         "rebase_local",
                         context.getString(R.string.vcode_git_rebase_onto_branch),
                         null,
-                        R.drawable.ic_code_branch,
+                        R.drawable.ic_code_commit,
                         IconTintMode.DEFAULT
                     )
                 )
@@ -384,7 +384,7 @@ fun GitBranchScreen(
     val openTagOverflow: (TagItem) -> Unit = { tag ->
         val activeRemote = remotes.firstOrNull()?.name ?: "origin"
         val items = listOf(
-            ActionItem("checkout_tag", context.getString(R.string.vcode_git_tag_checkout), null, R.drawable.ic_code_branch, IconTintMode.DEFAULT),
+            ActionItem("checkout_tag", context.getString(R.string.vcode_git_tag_checkout), null, R.drawable.ic_tag, IconTintMode.DEFAULT),
             ActionItem("copy_sha", context.getString(R.string.vcode_git_action_copy_sha), null, EditorUiR.drawable.ic_copy, IconTintMode.DEFAULT),
             ActionItem("delete_local", context.getString(R.string.vcode_git_tag_delete_local), null, R.drawable.ic_trash, IconTintMode.ERROR, true),
             ActionItem("delete_remote", context.getString(R.string.vcode_git_tag_delete_remote), null, R.drawable.ic_trash, IconTintMode.ERROR, true)
@@ -618,7 +618,7 @@ private fun TagsListPane(
         if (tags.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 VCodeEmptyState(
-                    iconRes = R.drawable.ic_code_branch,
+                    iconRes = R.drawable.ic_tag,
                     title = stringResource(R.string.vcode_git_no_tags_yet),
                     description = stringResource(R.string.vcode_git_no_tags_desc)
                 )

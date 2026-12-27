@@ -127,7 +127,7 @@ private fun ExtensionSettingsScreen(
     ) {
         if (items.isEmpty()) {
             VCodeEmptyState(
-                iconRes = R.drawable.ic_box,
+                iconRes = R.drawable.ic_puzzle_piece,
                 title = stringResource(R.string.vcode_no_extension_settings)
             )
         } else {

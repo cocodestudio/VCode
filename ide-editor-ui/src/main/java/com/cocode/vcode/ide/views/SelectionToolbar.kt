@@ -538,7 +538,7 @@ class SelectionToolbar(private val context: Context) {
             hide()
         }
         if (ed.hasSelection()) {
-            popup.addItem(R.drawable.ic_code, context.getString(R.string.vcode_action_format_selection)) {
+            popup.addItem(R.drawable.ic_wand_magic, context.getString(R.string.vcode_action_format_selection)) {
                 editor?.formatSelection()
                 hide()
             }

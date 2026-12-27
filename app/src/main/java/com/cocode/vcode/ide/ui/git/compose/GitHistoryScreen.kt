@@ -129,14 +129,14 @@ fun GitHistoryScreen(
                 "cherry_pick",
                 context.getString(R.string.vcode_git_action_cherry_pick),
                 null,
-                R.drawable.ic_code_merge,
+                R.drawable.ic_code_commit,
                 IconTintMode.DEFAULT
             ),
             ActionItem(
                 "checkout_detached",
                 context.getString(R.string.vcode_git_action_checkout_detached),
                 null,
-                R.drawable.ic_code_branch,
+                R.drawable.ic_code_commit,
                 IconTintMode.DEFAULT
             ),
             ActionItem(
@@ -150,7 +150,7 @@ fun GitHistoryScreen(
                 "reset",
                 context.getString(R.string.vcode_git_action_reset_to_here),
                 null,
-                R.drawable.ic_rotate_left,
+                R.drawable.ic_backward_step,
                 IconTintMode.DEFAULT
             ),
             ActionItem(

@@ -359,7 +359,7 @@ private fun FileTreeGitActionsSheet(
                 SectionLabel(text = stringResource(R.string.vcode_git_section_working_tree))
                 if (flags.canViewDiff) {
                     SheetActionRow(
-                        iconRes = EditorUiR.drawable.ic_git,
+                        iconRes = R.drawable.ic_code_compare,
                         label = stringResource(R.string.vcode_git_action_view_diff),
                         onClick = { onAction { listener?.onViewDiff() } }
                     )
@@ -380,7 +380,7 @@ private fun FileTreeGitActionsSheet(
                 }
                 if (flags.canAddToGitIgnore) {
                     SheetActionRow(
-                        iconRes = EditorUiR.drawable.ic_git,
+                        iconRes = R.drawable.ic_ban,
                         label = stringResource(R.string.vcode_git_action_add_to_gitignore),
                         onClick = { onAction { listener?.onAddToGitIgnore() } }
                     )
@@ -407,7 +407,7 @@ private fun FileTreeGitActionsSheet(
                 }
                 if (flags.canViewBlame) {
                     SheetActionRow(
-                        iconRes = EditorUiR.drawable.ic_file_lines,
+                        iconRes = R.drawable.ic_user_pen,
                         label = stringResource(R.string.vcode_git_blame),
                         onClick = { onAction { listener?.onViewBlame() } }
                     )
@@ -420,7 +420,7 @@ private fun FileTreeGitActionsSheet(
                 val resolvedUrl = gitHubUrl
                 if (flags.canOpenOnGitHub && !resolvedUrl.isNullOrBlank()) {
                     SheetActionRow(
-                        iconRes = EditorUiR.drawable.ic_globe,
+                        iconRes = R.drawable.ic_arrow_up_right_from_square,
                         label = stringResource(R.string.vcode_git_open_on_github),
                         tint = colors.accentPrimary,
                         onClick = { onAction { listener?.onOpenOnGitHub(resolvedUrl) } }
@@ -428,7 +428,7 @@ private fun FileTreeGitActionsSheet(
                 }
                 if (flags.canShareAsGist) {
                     SheetActionRow(
-                        iconRes = R.drawable.ic_github,
+                        iconRes = R.drawable.ic_note_sticky,
                         label = stringResource(R.string.vcode_github_gists_new),
                         onClick = { onAction { listener?.onShareAsGist() } }
                     )

@@ -190,7 +190,7 @@ internal fun GitRemoteGitHubCard(
                         )
                     }
                     GitHubActionTile(
-                        iconRes = R.drawable.ic_code_branch,
+                        iconRes = R.drawable.ic_note_sticky,
                         title = stringResource(R.string.vcode_github_gists_btn),
                         subtitle = stringResource(R.string.vcode_git_github_gists_subtitle),
                         enabled = enabled,

@@ -494,7 +494,7 @@ class BreadcrumbDropdownPopup @JvmOverloads constructor(
                 marginStart = dp(4f)
             }
             setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
-            setImageResource(EditorUiR.drawable.ic_magnifying_glass)
+            setImageResource(R.drawable.ic_filter)
             contentDescription = ctx.getString(R.string.vcode_breadcrumb_toggle_filter)
             setOnClickListener {
                 val currentlyVisible = filterWrapper?.visibility == View.VISIBLE

@@ -154,7 +154,7 @@ fun PreviewConsolePanel(
                     onClick = onCopyAll
                 )
                 PanelIconButton(
-                    iconRes = R.drawable.ic_trash,
+                    iconRes = R.drawable.ic_broom,
                     contentDescription = stringResource(R.string.vcode_console_clear),
                     tint = colors.accentError,
                     enabled = state.consoleEntries.isNotEmpty() || state.totalLogCount > 0,

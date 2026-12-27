@@ -218,7 +218,7 @@ private fun ConsoleSheetContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_trash),
+                        painter = painterResource(id = R.drawable.ic_broom),
                         contentDescription = stringResource(R.string.vcode_console_clear),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(18.dp)

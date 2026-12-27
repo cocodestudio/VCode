@@ -578,7 +578,7 @@ fun GitRemoteScreen(
 
     val openRemoteOverflow: (RemoteItem) -> Unit = { remote ->
         val items = listOf(
-            ActionItem("edit_url", context.getString(R.string.vcode_git_remote_edit), null, EditorUiR.drawable.ic_pen, IconTintMode.DEFAULT),
+            ActionItem("edit_url", context.getString(R.string.vcode_git_remote_edit), null, R.drawable.ic_link, IconTintMode.DEFAULT),
             ActionItem("rename", context.getString(R.string.vcode_git_remote_rename), null, EditorUiR.drawable.ic_pen, IconTintMode.DEFAULT),
             ActionItem("remove", context.getString(R.string.vcode_git_remote_remove), null, R.drawable.ic_trash, IconTintMode.ERROR, true)
         )

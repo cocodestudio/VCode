@@ -133,19 +133,19 @@ class KeyboardSettingsFragment : Fragment() {
                 id = "export",
                 title = getString(R.string.vcode_export_keybindings),
                 subtitle = getString(R.string.vcode_export_keybindings_desc),
-                iconRes = R.drawable.ic_floppy_disk
+                iconRes = R.drawable.ic_file_export
             ),
             ActionItem(
                 id = "import",
                 title = getString(R.string.vcode_import_keybindings),
                 subtitle = getString(R.string.vcode_import_keybindings_desc),
-                iconRes = R.drawable.ic_folder_open
+                iconRes = R.drawable.ic_file_import
             ),
             ActionItem(
                 id = "edit",
                 title = getString(R.string.vcode_edit_keybindings_json),
                 subtitle = getString(R.string.vcode_edit_keybindings_json_desc),
-                iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_code
+                iconRes = EditorUiR.drawable.ic_code
             )
         )
         val config = OptionsSheetConfig(
@@ -315,7 +315,7 @@ private fun KeyboardSettingsScreen(
             ) {
                 Icon(
                     painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
-                    contentDescription = stringResource(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_more_options),
+                    contentDescription = stringResource(EditorUiR.string.vcode_action_more_options),
                     tint = colors.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )

@@ -221,7 +221,7 @@ fun GitHubIssuesScreen(
             filtered.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     VCodeEmptyState(
-                        iconRes = EditorUiR.drawable.ic_circle_check,
+                        iconRes = R.drawable.ic_circle_dot,
                         title = stringResource(R.string.vcode_github_issues_empty)
                     )
                 }
@@ -416,7 +416,7 @@ private fun IssueDetailSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                        painter = painterResource(id = R.drawable.ic_arrow_up_right_from_square),
                         contentDescription = stringResource(R.string.vcode_git_open_on_github),
                         tint = colors.accentPrimary,
                         modifier = Modifier.size(18.dp)
@@ -709,7 +709,7 @@ fun IssueLinkPickerSheet(
                 }
                 filtered.isEmpty() -> {
                     VCodeEmptyState(
-                        iconRes = EditorUiR.drawable.ic_circle_check,
+                        iconRes = R.drawable.ic_circle_dot,
                         title = stringResource(R.string.vcode_github_issues_empty)
                     )
                 }

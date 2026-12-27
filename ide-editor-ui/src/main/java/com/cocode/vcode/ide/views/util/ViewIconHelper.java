@@ -36,7 +36,7 @@ public final class ViewIconHelper {
         register(FileType.MANIFEST, R.drawable.ic_gear, R.color.vcode_file_web_manifest);
         register(FileType.ENV, R.drawable.ic_env_icon, R.color.vcode_file_env);
         register(FileType.FIREBASE, R.drawable.ic_firebase_icon, R.color.vcode_file_firebase);
-        register(FileType.LOG, R.drawable.ic_log_icon, R.color.vcode_file_log);
+        register(FileType.LOG, R.drawable.ic_file_lines, R.color.vcode_file_log);
         register(FileType.BAK, R.drawable.ic_clock_rotate, R.color.vcode_file_bak);
         register(FileType.GITIGNORE, R.drawable.ic_git, R.color.vcode_file_git);
         register(FileType.GITCONFIG, R.drawable.ic_git, R.color.vcode_file_git);

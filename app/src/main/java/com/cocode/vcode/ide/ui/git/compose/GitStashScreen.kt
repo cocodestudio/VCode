@@ -239,7 +239,7 @@ fun GitStashScreen(
                 contentAlignment = Alignment.Center
             ) {
                 VCodeEmptyState(
-                    iconRes = R.drawable.ic_box,
+                    iconRes = R.drawable.ic_box_archive,
                     title = stringResource(R.string.vcode_no_stashes_yet),
                     description = stringResource(R.string.vcode_stash_saves_changes_desc)
                 )
@@ -308,7 +308,7 @@ private fun StashCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_box),
+                        painter = painterResource(id = R.drawable.ic_box_archive),
                         contentDescription = null,
                         tint = colors.accentPrimary,
                         modifier = Modifier.size(18.dp)

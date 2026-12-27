@@ -725,20 +725,20 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             .setOnDismissListener { activeContextPopup = null }
 
         popup.addItem(
-            EditorUiR.drawable.ic_magnifying_glass,
+            R.drawable.ic_filter,
             getString(R.string.vcode_explorer_filter_files)
         ) {
             headerView.setFilterVisible(!headerView.isFilterVisible(), requestFocus = true)
         }
 
         popup.addSubmenuItem(
-            R.drawable.ic_bars,
+            R.drawable.ic_arrow_down_wide_short,
             getString(R.string.vcode_explorer_sort_by),
             null
         ) { showSortSubmenu(anchor) }
 
         popup.addToggleItem(
-            R.drawable.ic_folder_open,
+            R.drawable.ic_folder_tree,
             getString(R.string.vcode_explorer_compact_folders),
             prefs.compactFolders,
             true
@@ -748,7 +748,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
         }
 
         popup.addToggleItem(
-            EditorUiR.drawable.ic_code,
+            R.drawable.ic_eye,
             getString(R.string.vcode_explorer_show_hidden),
             prefs.showHiddenFiles,
             true
@@ -758,7 +758,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
         }
 
         popup.addDivider()
-        popup.addItem(R.drawable.ic_check, getString(R.string.vcode_explorer_select_multiple)) {
+        popup.addItem(R.drawable.ic_list_check, getString(R.string.vcode_explorer_select_multiple)) {
             adapter.enterSelectionMode(null)
         }
         popup.addItem(R.drawable.ic_arrows_rotate, getString(R.string.vcode_explorer_refresh)) {
@@ -778,7 +778,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             .setOnDismissListener { activeContextPopup = null }
 
         fun addSortChoice(mode: FileTreeSortMode, labelRes: Int) {
-            val iconRes = if (mode == currentMode) R.drawable.ic_check else R.drawable.ic_bars
+            val iconRes = if (mode == currentMode) R.drawable.ic_check else R.drawable.ic_arrow_down_wide_short
             popup.addItem(iconRes, getString(labelRes)) {
                 if (prefs.sortMode != mode) {
                     prefs.sortMode = mode
@@ -885,12 +885,12 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             }
             popup.addDivider()
             if (canPaste) {
-                popup.addItem(R.drawable.ic_file_plus, getString(EditorUiR.string.vcode_action_paste)) {
+                popup.addItem(R.drawable.ic_paste, getString(EditorUiR.string.vcode_action_paste)) {
                     performPaste(file)
                 }
                 popup.addDivider()
             }
-            popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_import_files)) {
+            popup.addItem(R.drawable.ic_file_import, getString(R.string.vcode_import_files)) {
                 launchImportFiles(file)
             }
             popup.addItem(R.drawable.ic_folder_plus, getString(R.string.vcode_import_folder)) {
@@ -957,7 +957,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             }
 
             if (canPaste) {
-                popup.addItem(R.drawable.ic_file_plus, getString(EditorUiR.string.vcode_action_paste)) {
+                popup.addItem(R.drawable.ic_paste, getString(EditorUiR.string.vcode_action_paste)) {
                     val destDir = if (node.isDirectory) activeTargetFile else activeTargetFile.parentFile
                     performPaste(destDir)
                 }
@@ -970,7 +970,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             ) { showCopyPathPopup(anchor, activeTargetFile, clickXOnScreen, clickYOnScreen) }
 
             popup.addSubmenuItem(
-                R.drawable.ic_file_plus,
+                R.drawable.ic_file_import,
                 getString(R.string.vcode_file_tree_import),
                 null
             ) { showImportPopup(anchor, activeTargetFile, clickXOnScreen, clickYOnScreen) }
@@ -1327,7 +1327,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
         val popup = CustomPopupMenu(requireContext(), anchor)
             .setWidth(UiUtils.dpToPx(requireContext(), 248f))
             .setOnDismissListener { activeContextPopup = null }
-            .addItem(R.drawable.ic_file_plus, getString(R.string.vcode_import_files)) {
+            .addItem(R.drawable.ic_file_import, getString(R.string.vcode_import_files)) {
                 launchImportFiles(file)
             }
             .addItem(R.drawable.ic_folder_plus, getString(R.string.vcode_import_folder)) {
@@ -1355,14 +1355,14 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             .setWidth(UiUtils.dpToPx(requireContext(), 228f))
             .setOnDismissListener { activeContextPopup = null }
 
-        popup.addItem(EditorUiR.drawable.ic_copy, getString(R.string.vcode_explorer_duplicate)) {
+        popup.addItem(R.drawable.ic_clone, getString(R.string.vcode_explorer_duplicate)) {
             duplicateNode(file)
         }
-        popup.addItem(EditorUiR.drawable.ic_folder, getString(R.string.vcode_explorer_move_to)) {
+        popup.addItem(R.drawable.ic_folder_open, getString(R.string.vcode_explorer_move_to)) {
             showMoveToSheet(listOf(file), exitSelectionOnSuccess = false)
         }
         if (!node.isDirectory) {
-            popup.addItem(R.drawable.ic_send_response, getString(R.string.vcode_explorer_share_file)) {
+            popup.addItem(R.drawable.ic_share_nodes, getString(R.string.vcode_explorer_share_file)) {
                 shareFileExternally(file)
             }
         }
@@ -1373,7 +1373,7 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             FilePropertiesDialogFragment.show(childFragmentManager, root, file, status)
         }
         popup.addDivider()
-        popup.addItem(R.drawable.ic_check, getString(R.string.vcode_explorer_select_multiple)) {
+        popup.addItem(R.drawable.ic_list_check, getString(R.string.vcode_explorer_select_multiple)) {
             adapter.enterSelectionMode(file)
         }
 

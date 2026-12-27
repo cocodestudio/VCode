@@ -150,7 +150,7 @@ fun PreviewViewportFrame(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_rotate),
+                            painter = painterResource(id = R.drawable.ic_rotate_right),
                             contentDescription = stringResource(R.string.vcode_preview_rotate_viewport),
                             tint = colors.accentPrimary,
                             modifier = Modifier.size(14.dp)

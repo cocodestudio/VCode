@@ -171,7 +171,7 @@ fun GitHubReleasesScreen(
             releases.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     VCodeEmptyState(
-                        iconRes = R.drawable.ic_box,
+                        iconRes = R.drawable.ic_rocket,
                         title = stringResource(R.string.vcode_github_releases_empty)
                     )
                 }
@@ -217,7 +217,7 @@ fun GitHubReleasesScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = EditorUiR.drawable.ic_globe),
+                                            painter = painterResource(id = R.drawable.ic_arrow_up_right_from_square),
                                             contentDescription = stringResource(R.string.vcode_git_open_on_github),
                                             tint = colors.accentPrimary,
                                             modifier = Modifier.size(18.dp)

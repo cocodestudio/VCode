@@ -117,7 +117,7 @@ class SettingsHomeFragment : Fragment() {
                             ) {
                                 Icon(
                                     painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
-                                    contentDescription = stringResource(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_more_options),
+                                    contentDescription = stringResource(EditorUiR.string.vcode_action_more_options),
                                     tint = colors.textPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -134,7 +134,7 @@ class SettingsHomeFragment : Fragment() {
                             SettingsNavigationRow(
                                 title = stringResource(R.string.vcode_settings_category_appearance),
                                 description = stringResource(R.string.vcode_settings_category_appearance_desc),
-                                iconRes = R.drawable.ic_wand_magic,
+                                iconRes = R.drawable.ic_palette,
                                 onClick = { navigateTo(AppearanceSettingsFragment.newInstance()) }
                             )
                             SettingsNavigationRow(
@@ -168,7 +168,7 @@ class SettingsHomeFragment : Fragment() {
                                 SettingsNavigationRow(
                                     title = stringResource(R.string.vcode_settings_category_extensions),
                                     description = stringResource(R.string.vcode_settings_category_extensions_desc),
-                                    iconRes = R.drawable.ic_box,
+                                    iconRes = R.drawable.ic_puzzle_piece,
                                     onClick = { navigateTo(ExtensionSettingsFragment.newInstance()) }
                                 )
                             }
@@ -206,7 +206,7 @@ class SettingsHomeFragment : Fragment() {
                             SettingsNavigationRow(
                                 title = stringResource(R.string.vcode_settings_share_title),
                                 description = stringResource(R.string.vcode_settings_share_subtitle),
-                                iconRes = R.drawable.ic_link,
+                                iconRes = R.drawable.ic_share_nodes,
                                 onClick = { shareAppLink(context) }
                             )
                         }
@@ -266,19 +266,19 @@ class SettingsHomeFragment : Fragment() {
                 id = "import",
                 title = getString(R.string.vcode_settings_import),
                 subtitle = getString(R.string.vcode_settings_import_desc),
-                iconRes = R.drawable.ic_folder_open
+                iconRes = R.drawable.ic_file_import
             ),
             ActionItem(
                 id = "export",
                 title = getString(R.string.vcode_settings_export),
                 subtitle = getString(R.string.vcode_settings_export_desc),
-                iconRes = R.drawable.ic_floppy_disk
+                iconRes = R.drawable.ic_file_export
             ),
             ActionItem(
                 id = "edit",
                 title = getString(R.string.vcode_edit_settings_json),
                 subtitle = getString(R.string.vcode_edit_settings_json_desc),
-                iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_code
+                iconRes = EditorUiR.drawable.ic_code
             )
         )
         val config = OptionsSheetConfig(

@@ -98,12 +98,13 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
         titleRow.addView(titleView)
 
         pinButton = createIconButton(
-            iconRes = R.drawable.ic_lock_open,
+            iconRes = R.drawable.ic_thumbtack,
             contentDescRes = R.string.vcode_explorer_pin_pane,
             sizeDp = 40,
             paddingDp = 10
         ).apply {
             visibility = GONE
+            rotation = 45f
             setOnClickListener { onPinToggleClick?.invoke() }
         }
         titleRow.addView(pinButton)
@@ -282,7 +283,7 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
         selectionMoveBtn = createStripButton(R.drawable.ic_folder_open, R.string.vcode_explorer_move_to) {
             onSelectionMoveClick?.invoke()
         }
-        selectionGitBtn = createStripButton(EditorUiR.drawable.ic_git, R.string.vcode_explorer_stage_selected) {
+        selectionGitBtn = createStripButton(R.drawable.ic_plus, R.string.vcode_explorer_stage_selected) {
             onSelectionGitToggleClick?.invoke()
         }
         selectionDeleteBtn = createStripButton(R.drawable.ic_trash, R.string.vcode_action_delete) {
@@ -329,11 +330,11 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
         tabletPinned = pinned
         pinButton.visibility = if (eligible) VISIBLE else GONE
         if (eligible) {
-            val iconRes = if (pinned) R.drawable.ic_lock else R.drawable.ic_lock_open
             val descRes = if (pinned) R.string.vcode_explorer_unpin_pane else R.string.vcode_explorer_pin_pane
             val colorRes = if (pinned) EditorUiR.color.vcode_accent_primary else EditorUiR.color.vcode_text_secondary
             val label = context.getString(descRes)
-            pinButton.setImageResource(iconRes)
+            pinButton.setImageResource(R.drawable.ic_thumbtack)
+            pinButton.rotation = if (pinned) 0f else 45f
             pinButton.contentDescription = label
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) pinButton.tooltipText = label
             ImageViewCompat.setImageTintList(

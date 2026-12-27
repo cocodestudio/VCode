@@ -74,11 +74,11 @@ public class EditorMenuHelper {
                 actions.put("read_only", callbacks::onToggleReadOnly);
             }
             if (CodeFormatter.isFormatSupported(files.get(activeIndex).getFileType())) {
-                options.add(new ActionItem("format", activity.getString(R.string.vcode_action_format), null, R.drawable.ic_wand_magic, IconTintMode.DEFAULT));
+                options.add(new ActionItem("format", activity.getString(R.string.vcode_action_format), null, com.cocode.vcode.ide.editor.ui.R.drawable.ic_wand_magic, IconTintMode.DEFAULT));
                 actions.put("format", callbacks::onFormatCode);
             }
             if (!isVirtual) {
-                options.add(new ActionItem("goto_line", activity.getString(R.string.vcode_go_to_line), null, R.drawable.ic_arrow_right, IconTintMode.DEFAULT));
+                options.add(new ActionItem("goto_line", activity.getString(R.string.vcode_go_to_line), null, R.drawable.ic_hashtag, IconTintMode.DEFAULT));
                 actions.put("goto_line", callbacks::onGoToLine);
 
                 if (LanguageHub.getInstance().isEmbeddedHost(activeFile.getFileType())) {
@@ -147,7 +147,7 @@ public class EditorMenuHelper {
             for (com.cocode.vcode.ide.core.command.CommandItem cmd : commands) {
                 String cat = cmd.getCategory();
                 if ("Editor".equalsIgnoreCase(cat) || "General".equalsIgnoreCase(cat)) {
-                    int icon = cmd.getIconResId() != 0 ? cmd.getIconResId() : R.drawable.ic_wand_magic;
+                    int icon = cmd.getIconResId() != 0 ? cmd.getIconResId() : com.cocode.vcode.ide.editor.ui.R.drawable.ic_wand_magic;
                     String actionId = "cmd_" + cmd.getId();
                     options.add(new ActionItem(actionId, cmd.getTitle(), null, icon, IconTintMode.DEFAULT));
                     actions.put(actionId, () -> {
