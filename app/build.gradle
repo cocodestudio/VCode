@@ -23,11 +23,18 @@ android {
         }
     }
 
+    androidResources {
+        localeFilters += ['en']
+    }
+
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            vcsInfo {
+                include = false
+            }
         }
     }
     compileOptions {
@@ -38,7 +45,7 @@ android {
 
     buildFeatures {
         viewBinding true
-        buildConfig true
+        buildConfig false
         compose true
     }
 
@@ -56,7 +63,18 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            excludes += ['plugin.properties', 'about.html', 'META-INF/AL2.0', 'META-INF/LGPL2.1', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+            excludes += [
+                    'plugin.properties',
+                    'about.html',
+                    'META-INF/AL2.0',
+                    'META-INF/LGPL2.1',
+                    'META-INF/LICENSE*',
+                    'META-INF/**/LICENSE*',
+                    'META-INF/NOTICE*',
+                    'META-INF/*.version',
+                    'DebugProbesKt.bin',
+                    'org/apache/commons/codec/language/**'
+            ]
         }
     }
 }
@@ -78,7 +96,6 @@ dependencies {
     implementation libs.constraintlayout
     implementation libs.activity
     implementation libs.fragment
-    implementation libs.window
     implementation libs.slidingpanelayout
     implementation libs.profileinstaller
     implementation libs.browser
@@ -105,7 +122,6 @@ dependencies {
     implementation libs.slf4j.nop
     implementation libs.preference
 
-    implementation libs.security.crypto
     implementation libs.documentfile
 
     implementation libs.glide

@@ -200,7 +200,7 @@ public class GitCloneService extends Service {
         notificationBuilder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Cloning Repository")
                 .setContentText("Initializing...")
-                .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
                 .setContentIntent(pendingIntent)
                 .addAction(0, getString(R.string.vcode_customize_symbols_cancel), cancelPendingIntent)
                 .setOnlyAlertOnce(true)
@@ -227,7 +227,7 @@ public class GitCloneService extends Service {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(success ? "Clone Successful" : "Clone Failed")
                 .setContentText(message)
-                .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
                 .setAutoCancel(true)
                 .setOngoing(false)
                 .setProgress(0, 0, false);

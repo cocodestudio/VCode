@@ -78,7 +78,7 @@ public class ServerNotificationHelper {
         String contentText = context.getString(R.string.vcode_server_running_content, port, displayProjectName);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
                 .setContentTitle(context.getString(R.string.vcode_server_running_title))
                 .setContentText(contentText)
                 .setOngoing(true)

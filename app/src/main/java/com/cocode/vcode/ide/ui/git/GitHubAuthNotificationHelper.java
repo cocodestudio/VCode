@@ -86,7 +86,7 @@ public class GitHubAuthNotificationHelper {
         String bigText = context.getString(R.string.vcode_github_auth_notification_big_text, userCode);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(contentText)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText))
@@ -136,7 +136,7 @@ public class GitHubAuthNotificationHelper {
         String content = context.getString(R.string.vcode_signed_in_as, username != null ? username : "");
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(content)
                 .setAutoCancel(true)
@@ -166,7 +166,7 @@ public class GitHubAuthNotificationHelper {
         if (nm == null) return;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setAutoCancel(true)
