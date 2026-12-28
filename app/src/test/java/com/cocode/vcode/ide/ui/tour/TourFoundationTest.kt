@@ -3,7 +3,10 @@ package com.cocode.vcode.ide.ui.tour
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
+import android.graphics.Color
 import android.graphics.RectF
+import android.view.View
+import androidx.core.graphics.ColorUtils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,6 +146,35 @@ class TourFoundationTest {
             assertTrue("Expected non-blank key", key.isNotBlank())
             assertFalse("Key must stay unversioned for Smart Step Tracking: $key", versionSuffix.containsMatchIn(key))
         }
+    }
+
+    @Test
+    fun tourThemeFactory_lightMode_usesDarkScrimAndHighContrastTooltip() {
+        val context = RuntimeEnvironment.getApplication()
+        val theme = TourThemeFactory.create(context, isDark = false)
+
+        val overlayAlpha = Color.alpha(theme.overlayColor)
+        assertTrue("Expected translucent dark scrim alpha in [0xA0, 0xE5], got $overlayAlpha", overlayAlpha in 0xA0..0xE5)
+
+        val scrimLuminance = ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(theme.overlayColor, 0xFF))
+        val tooltipLuminance = ColorUtils.calculateLuminance(theme.tooltipBackgroundColor)
+        assertTrue("Expected dark scrim luminance < 0.2, got $scrimLuminance", scrimLuminance < 0.2)
+        assertTrue("Expected bright light tooltip background, got $tooltipLuminance", tooltipLuminance > 0.8)
+        assertEquals(theme.tooltipBackgroundColor, theme.arrowColor)
+        assertEquals(14f, theme.titleTextSizeSp, 0.001f)
+        assertEquals(12.5f, theme.descTextSizeSp, 0.001f)
+    }
+
+    @Test
+    fun tourStepSpec_defaultsToBlockingTargetClicks() {
+        val context = RuntimeEnvironment.getApplication()
+        val spec = TourStepSpec.forView(
+            view = View(context),
+            title = "Title",
+            description = "Description"
+        )
+        assertFalse(spec.allowTargetClick)
+        assertFalse(spec.advanceOnTargetTap)
     }
 
     private fun contextWithDebuggableFlag(isDebuggable: Boolean): Context {

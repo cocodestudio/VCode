@@ -9,6 +9,12 @@
     <string name="vcode_total_commits_today">Commits Today</string>
     <string name="vcode_search_hint">Search projects</string>
     <string name="vcode_action_create_project">Create Project</string>
+    <string name="vcode_tour_projects_create_title">Create a Project</string>
+    <string name="vcode_tour_projects_create_desc">Start a new web or code project from scratch or pick a starter template.</string>
+    <string name="vcode_tour_projects_clone_title">Clone a Repository</string>
+    <string name="vcode_tour_projects_clone_desc">Clone any remote Git repository directly onto your device.</string>
+    <string name="vcode_tour_projects_github_title">Connect GitHub</string>
+    <string name="vcode_tour_projects_github_desc">Sign in to browse repositories, pull requests, issues, and Actions.</string>
 
     <!--    Activity: Settings-->
     <string name="settings">Settings</string>

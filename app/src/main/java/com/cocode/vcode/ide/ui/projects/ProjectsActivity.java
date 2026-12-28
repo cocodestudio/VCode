@@ -56,6 +56,10 @@ import com.cocode.vcode.ide.ui.sheets.git.GitHubLoginBottomSheet;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
+import com.cocode.focora.FocoraShape;
+import com.cocode.vcode.ide.ui.tour.TourCoordinator;
+import com.cocode.vcode.ide.ui.tour.TourKeys;
+import com.cocode.vcode.ide.ui.tour.TourStepSpec;
 import com.cocode.vcode.ide.ui.util.MarginItemDecorator;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
@@ -100,6 +104,10 @@ public class ProjectsActivity extends BaseActivity {
     private final AtomicLong commitsCalcSeq = new AtomicLong(0L);
     @Nullable
     private Runnable pendingCommitsRunnable = null;
+    private TourCoordinator tourCoordinator;
+    private boolean projectsTourTriggered = false;
+    @Nullable
+    private Runnable pendingTourRunnable = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -110,6 +118,7 @@ public class ProjectsActivity extends BaseActivity {
 
         // Standard edge-to-edge system bar padding
         UiUtils.applySystemBarInsets(binding.getRoot());
+        tourCoordinator = new TourCoordinator(this);
 
         // Initialize ViewModel
         ProjectsViewModelFactory factory = new ProjectsViewModelFactory(this);
@@ -253,6 +262,13 @@ public class ProjectsActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (pendingTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingTourRunnable);
+            pendingTourRunnable = null;
+        }
+        if (tourCoordinator != null) {
+            tourCoordinator.dismissActiveTour();
+        }
         if (pendingCommitsRunnable != null) {
             mainHandler.removeCallbacks(pendingCommitsRunnable);
             pendingCommitsRunnable = null;
@@ -425,7 +441,62 @@ public class ProjectsActivity extends BaseActivity {
                 updateEmptyStateVisibility(true);
             }
             scheduleReportFullyDrawn();
+            scheduleProjectsTour();
         });
+    }
+
+    private void scheduleProjectsTour() {
+        if (projectsTourTriggered || !hasStoragePermission() || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (pendingTourRunnable != null) {
+            binding.getRoot().removeCallbacks(pendingTourRunnable);
+        }
+        pendingTourRunnable = () -> {
+            pendingTourRunnable = null;
+            if (projectsTourTriggered || !hasStoragePermission() || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (binding == null || binding.progressLoading.getVisibility() == View.VISIBLE) {
+                return;
+            }
+
+            List<TourStepSpec> steps = new ArrayList<>(3);
+            if (binding.fabAddProject != null && binding.fabAddProject.getVisibility() == View.VISIBLE) {
+                steps.add(TourStepSpec.forView(
+                        binding.fabAddProject,
+                        getString(R.string.vcode_tour_projects_create_title),
+                        getString(R.string.vcode_tour_projects_create_desc),
+                        FocoraShape.CIRCLE
+                ));
+            } else if (binding.btnCreateProjectEmpty != null
+                    && binding.btnCreateProjectEmpty.getVisibility() == View.VISIBLE) {
+                steps.add(TourStepSpec.forView(
+                        binding.btnCreateProjectEmpty,
+                        getString(R.string.vcode_tour_projects_create_title),
+                        getString(R.string.vcode_tour_projects_create_desc),
+                        FocoraShape.PILL
+                ));
+            }
+
+            steps.add(TourStepSpec.forView(
+                    binding.iconCloneRepo,
+                    getString(R.string.vcode_tour_projects_clone_title),
+                    getString(R.string.vcode_tour_projects_clone_desc),
+                    FocoraShape.CIRCLE
+            ));
+            steps.add(TourStepSpec.forView(
+                    binding.iconGithub,
+                    getString(R.string.vcode_tour_projects_github_title),
+                    getString(R.string.vcode_tour_projects_github_desc),
+                    FocoraShape.CIRCLE
+            ));
+
+            if (tourCoordinator != null && tourCoordinator.tryStartTour(TourKeys.PROJECTS, steps)) {
+                projectsTourTriggered = true;
+            }
+        };
+        binding.getRoot().postDelayed(pendingTourRunnable, 250L);
     }
 
     private String getSearchQuery() {
@@ -759,6 +830,14 @@ public class ProjectsActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (tourCoordinator != null && tourCoordinator.isShowing()) {
+            if (tourCoordinator.handleKeyEvent(event)) {
+                return true;
+            }
+            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN) {
+                return true;
+            }
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
                 if (headerAdapter != null && headerAdapter.clearSearchIfFocusedOrNonEmpty()) {

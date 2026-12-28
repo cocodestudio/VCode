@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.RectF
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.DialogFragment
@@ -29,26 +30,50 @@ data class TourStepSpec(
     val description: String,
     val shape: FocoraShape = FocoraShape.ROUNDED_RECT,
     val cornerRadiusDp: Float = 12f,
+    val allowTargetClick: Boolean = false,
     val advanceOnTargetTap: Boolean = false,
     val onTargetClicked: (() -> Unit)? = null,
     val customTooltipView: View? = null
-)
+) {
+    companion object {
+        @JvmStatic
+        @JvmOverloads
+        fun forView(
+            view: View,
+            title: String,
+            description: String,
+            shape: FocoraShape = FocoraShape.ROUNDED_RECT,
+            cornerRadiusDp: Float = 12f,
+            allowTargetClick: Boolean = false
+        ): TourStepSpec = TourStepSpec(
+            target = TourTarget.ViewTarget(view),
+            title = title,
+            description = description,
+            shape = shape,
+            cornerRadiusDp = cornerRadiusDp,
+            allowTargetClick = allowTargetClick
+        )
+    }
+}
 
 /**
  * Per-Activity coordinator wrapping Focora `1.0.6` with VCode safety guards and targeted
  * workarounds for known `1.0.6` quirks (missing `overlayLocation` subtraction on `RectF`
  * targets, missing `KEYCODE_ESCAPE` handling, and safe teardown on configuration changes).
  */
-class TourCoordinator(
+class TourCoordinator @JvmOverloads constructor(
     private val activity: Activity,
     private val isDarkThemeProvider: () -> Boolean = { isNightModeActive(activity) }
 ) {
 
     private var activeTour: Focora? = null
     private var activeOnFinished: (() -> Unit)? = null
+    private var touchShieldView: View? = null
+    private var activeStepAllowFlags: List<Boolean> = emptyList()
 
     fun isShowing(): Boolean = activeTour?.isRunning == true
 
+    @JvmOverloads
     fun tryStartTour(
         tourKey: String,
         steps: List<TourStepSpec>,
@@ -74,10 +99,12 @@ class TourCoordinator(
             return false
         }
 
-        val resolvedSteps = resolveValidSteps(steps)
-        if (resolvedSteps.isEmpty()) {
+        val resolvedEntries = resolveValidSteps(steps)
+        if (resolvedEntries.isEmpty()) {
             return false
         }
+        val resolvedSteps = resolvedEntries.map { it.first }
+        activeStepAllowFlags = resolvedEntries.map { it.second }
 
         val alwaysShow = TourDebugConfig.isAlwaysShowEnabled(activity)
         if (alwaysShow) {
@@ -89,8 +116,14 @@ class TourCoordinator(
             .showNewStepsOnly(showNewStepsOnly)
             .resetOnStart(alwaysShow)
             .dismissOnBackPress(true)
+            .advanceOnTargetTap(false)
             .theme(TourThemeFactory.create(activity, isDarkThemeProvider()))
             .listener(object : FocoraListener.Adapter() {
+                override fun onStepShown(stepIndex: Int, step: FocoraStep) {
+                    val allowClick = activeStepAllowFlags.getOrNull(stepIndex) ?: false
+                    updateTouchShieldBlocking(!allowClick)
+                }
+
                 override fun onCompleted() {
                     finishActiveTour()
                 }
@@ -99,14 +132,19 @@ class TourCoordinator(
         resolvedSteps.forEach(builder::addStep)
 
         onBeforeStart?.invoke()
+        // Insert a transparent touch-consuming shield directly under Focora's overlay because
+        // Focora 1.0.6 unconditionally passes touches inside the spotlight cutout downward.
+        installTouchShield(blockTouches = !activeStepAllowFlags.first())
         val focora = builder.build()
         activeTour = focora
         activeOnFinished = onFinished
         focora.start()
 
         // Focora returns immediately without running if Smart Step Tracking determines all steps
-        // were already seen; clear local state right away so later tours aren't blocked.
+        // were already seen; clear local state and shield right away so taps work normally.
         if (!focora.isRunning) {
+            removeTouchShield()
+            activeStepAllowFlags = emptyList()
             activeTour = null
             activeOnFinished = null
             return false
@@ -139,20 +177,48 @@ class TourCoordinator(
     }
 
     private fun finishActiveTour() {
+        removeTouchShield()
+        activeStepAllowFlags = emptyList()
         activeTour = null
         val callback = activeOnFinished
         activeOnFinished = null
         callback?.invoke()
     }
 
-    private fun resolveValidSteps(specs: List<TourStepSpec>): List<FocoraStep> {
+    private fun installTouchShield(blockTouches: Boolean) {
+        removeTouchShield()
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val shield = View(activity).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnTouchListener { _, _ -> isClickable }
+            isClickable = blockTouches
+        }
+        contentRoot.addView(shield)
+        touchShieldView = shield
+    }
+
+    private fun updateTouchShieldBlocking(blockTouches: Boolean) {
+        touchShieldView?.isClickable = blockTouches
+    }
+
+    private fun removeTouchShield() {
+        val shield = touchShieldView ?: return
+        (shield.parent as? ViewGroup)?.removeView(shield)
+        touchShieldView = null
+    }
+
+    private fun resolveValidSteps(specs: List<TourStepSpec>): List<Pair<FocoraStep, Boolean>> {
         val contentView = activity.findViewById<View>(android.R.id.content) ?: return emptyList()
         val contentLocation = IntArray(2)
         contentView.getLocationInWindow(contentLocation)
         val contentWidth = contentView.width
         val contentHeight = contentView.height
 
-        val valid = ArrayList<FocoraStep>(specs.size)
+        val valid = ArrayList<Pair<FocoraStep, Boolean>>(specs.size)
         for (spec in specs) {
             val stepBuilder = when (val target = spec.target) {
                 is TourTarget.ViewTarget -> {
@@ -180,13 +246,15 @@ class TourCoordinator(
                 .description(spec.description)
                 .shape(spec.shape)
                 .cornerRadius(spec.cornerRadiusDp)
-                .advanceOnTargetTap(spec.advanceOnTargetTap)
+                .advanceOnTargetTap(spec.allowTargetClick && spec.advanceOnTargetTap)
 
-            spec.onTargetClicked?.let { action ->
-                stepBuilder.onTargetClicked(Runnable { action() })
+            if (spec.allowTargetClick) {
+                spec.onTargetClicked?.let { action ->
+                    stepBuilder.onTargetClicked(Runnable { action() })
+                }
             }
             spec.customTooltipView?.let(stepBuilder::customTooltipView)
-            valid.add(stepBuilder.build())
+            valid.add(stepBuilder.build() to spec.allowTargetClick)
         }
         return valid
     }
