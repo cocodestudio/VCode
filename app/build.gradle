@@ -121,6 +121,7 @@ dependencies {
     implementation libs.slf4j.nop
 
     implementation libs.documentfile
+    implementation 'com.github.cocodestudio:focora:1.0.6'
 
     testImplementation libs.junit
     testImplementation libs.mockito.core
