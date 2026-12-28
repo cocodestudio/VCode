@@ -65,22 +65,32 @@ public class EditorTouchControllerTest {
         EditorTouchController controller = new EditorTouchController(context, state, layout, host);
         controller.updateHandleMetrics(2f);
 
-        // Start handle is at (2 * 10, 0).
-        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.hitTestHandle(20f, 2f));
-        // End handle is at (8 * 10, lineHeightPx=20).
-        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.hitTestHandle(80f, 20f));
+        // With density=2f and lineHeightPx=20, handles sit strictly below line bottom (top=24..bottom=92).
+        // Start handle (col 2 -> x=20): [-40, 36] x [24, 92]; text row (y=10) must NOT match.
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(20f, 10f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.hitTestHandle(10f, 40f));
+        // End handle (col 8 -> x=80): [64, 140] x [24, 92]; text row (y=10) must NOT match.
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(80f, 10f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.hitTestHandle(96f, 40f));
 
         long t = SystemClock.uptimeMillis();
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 20f, 2f, 0)));
+        int slop = controller.getTouchSlopPx();
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 10f, 40f, 0)));
+        // Slop-gated: handle is pending on ACTION_DOWN and must not promote until moved past touch slop.
+        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.getPendingDragHandle());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
+        assertFalse(host.dragStarted);
+
+        // Move past slop to col 0 (x=0, ensuring dx >= slop by starting from x=10 and shifting left).
+        float targetX = Math.min(0f, 10f - slop - 1f);
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, targetX, 40f, 0)));
         assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.getActiveDragHandle());
         assertTrue(host.dragStarted);
-
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, 0f, 2f, 0)));
         // Fixed opposite endpoint (8) stays pinned in selectionAnchor while moving cursor travels to 0.
         assertEquals(new ContentPosition(0, 8), state.getSelectionAnchor());
         assertEquals(new ContentPosition(0, 0), state.getCursor());
 
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, 0f, 2f, 0)));
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, targetX, 40f, 0)));
         assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
         assertTrue(host.dragEnded);
 

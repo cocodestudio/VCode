@@ -2,8 +2,10 @@ package com.cocode.vcode.ide.views.editor;
 
 import android.content.Context;
 import android.graphics.Paint;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -15,9 +17,11 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -42,24 +46,27 @@ public class EditorTouchHandlesAndLifecycleTest {
         EditorTouchController controller = new EditorTouchController(RuntimeEnvironment.getApplication(), state, layout, host);
         controller.updateHandleMetrics(1f);
 
-        // Grab START handle (visually at col 2 -> x=20). End (col 8) must stay pinned.
+        // Grab below-baseline START handle (col 2 -> x=20, density=1 -> rect [-10, 28] x [22, 56]).
         long t = SystemClock.uptimeMillis();
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 20f, 20f, 0)));
-        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.getActiveDragHandle());
+        int slop = controller.getTouchSlopPx();
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 20f, 35f, 0)));
+        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.getPendingDragHandle());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
 
-        // Move slightly left to col 1 -> range becomes [1, 8] without jumping across 8!
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, 10f, 20f, 0)));
+        // Move slightly left to col 1 while moving vertically past touch slop (dragTouchOffsetY keeps line 0).
+        float pastSlopY = 35f + slop + 2f;
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, 10f, pastSlopY, 0)));
         assertEquals(new ContentPosition(0, 8), state.getSelectionAnchor());
         assertEquals(new ContentPosition(0, 1), state.getCursor());
         assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.getActiveDragHandle());
 
         // Cross past fixed end (8) to col 12 -> active drag handle swaps cleanly to END.
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_MOVE, 120f, 20f, 0)));
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_MOVE, 120f, pastSlopY, 0)));
         assertEquals(new ContentPosition(0, 8), state.getSelectionAnchor());
         assertEquals(new ContentPosition(0, 12), state.getCursor());
         assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.getActiveDragHandle());
 
-        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 30, MotionEvent.ACTION_UP, 120f, 20f, 0)));
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 30, MotionEvent.ACTION_UP, 120f, pastSlopY, 0)));
         assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
     }
 
@@ -110,21 +117,24 @@ public class EditorTouchHandlesAndLifecycleTest {
         controller.updateHandleMetrics(1f);
 
         long t = SystemClock.uptimeMillis();
-        controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 40f, 20f, 0));
-        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.getActiveDragHandle());
+        // Grab below-baseline END handle (col 4 -> x=40, density=1 -> rect [32, 70] x [22, 56]).
+        controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 48f, 35f, 0));
+        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.getPendingDragHandle());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
 
-        // Drag into bottom edge zone (viewHeight=200, edgeZone=36 -> y=195).
-        controller.onTouchEvent(MotionEvent.obtain(t, t + 16, MotionEvent.ACTION_MOVE, 40f, 195f, 0));
+        // Drag into bottom edge zone (viewHeight=200, edgeZone=36 -> y=195) promotes past slop.
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 16, MotionEvent.ACTION_MOVE, 48f, 195f, 0));
+        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.getActiveDragHandle());
         assertTrue(controller.isAutoScrollActive());
 
         // Drag back inside stops auto-scroll.
-        controller.onTouchEvent(MotionEvent.obtain(t, t + 32, MotionEvent.ACTION_MOVE, 40f, 100f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 32, MotionEvent.ACTION_MOVE, 48f, 100f, 0));
         assertFalse(controller.isAutoScrollActive());
 
         // Re-enter edge and ACTION_CANCEL must stop auto-scroll and dismiss magnifier.
-        controller.onTouchEvent(MotionEvent.obtain(t, t + 48, MotionEvent.ACTION_MOVE, 40f, 195f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 48, MotionEvent.ACTION_MOVE, 48f, 195f, 0));
         assertTrue(controller.isAutoScrollActive());
-        controller.onTouchEvent(MotionEvent.obtain(t, t + 64, MotionEvent.ACTION_CANCEL, 40f, 195f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 64, MotionEvent.ACTION_CANCEL, 48f, 195f, 0));
         assertFalse(controller.isAutoScrollActive());
         assertFalse(controller.isMagnifierShowing());
     }
@@ -206,6 +216,147 @@ public class EditorTouchHandlesAndLifecycleTest {
         // Should complete cleanly without throwing on shrink or grow.
         onSizeChanged.invoke(editor, 400, 600, 400, 800);
         onSizeChanged.invoke(editor, 400, 800, 400, 600);
+    }
+
+    @Test
+    public void longPressOnWordContainingCursor_selectsWordEvenWhenInsertionHandleIsVisible() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("A new project created in VCode IDE");
+        // Cursor sits inside "project" (indices 6..13) with insertion teardrop visible.
+        state.setCursor(new ContentPosition(0, 10));
+        state.setSelectionAnchor(null);
+        state.setInsertionHandleVisible(true);
+
+        TestHost host = new TestHost(state);
+        VisualLayoutEngine layout = createLayout(state);
+        layout.updateFontMetrics(20, 10f, 10f);
+        EditorTouchController controller = new EditorTouchController(RuntimeEnvironment.getApplication(), state, layout, host);
+        controller.updateHandleMetrics(1f);
+
+        long t = SystemClock.uptimeMillis();
+        // Press directly on the text row at "project" (x=100, y=10 — above lineBottom=20).
+        controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 100f, 10f, 0));
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getPendingDragHandle());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
+        assertFalse(controller.isMagnifierShowing());
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(
+                ViewConfiguration.getLongPressTimeout() + 50L, TimeUnit.MILLISECONDS);
+        controller.onTouchEvent(MotionEvent.obtain(t, t + ViewConfiguration.getLongPressTimeout() + 50L,
+                MotionEvent.ACTION_UP, 100f, 10f, 0));
+
+        assertEquals(new ContentPosition(0, 6), state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 13), state.getCursor());
+        assertFalse(state.isInsertionHandleVisible());
+        assertFalse(controller.isMagnifierShowing());
+    }
+
+    @Test
+    public void doubleTapOnWordContainingCursor_selectsWordWhileInsertionHandleIsVisible() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("A new project created in VCode IDE");
+        state.setCursor(new ContentPosition(0, 10));
+        state.setSelectionAnchor(null);
+        state.setInsertionHandleVisible(true);
+
+        TestHost host = new TestHost(state);
+        VisualLayoutEngine layout = createLayout(state);
+        layout.updateFontMetrics(20, 10f, 10f);
+        EditorTouchController controller = new EditorTouchController(RuntimeEnvironment.getApplication(), state, layout, host);
+        controller.updateHandleMetrics(1f);
+
+        long t = SystemClock.uptimeMillis();
+        controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 100f, 10f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, 100f, 10f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t + 60, t + 60, MotionEvent.ACTION_DOWN, 100f, 10f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t + 60, t + 80, MotionEvent.ACTION_UP, 100f, 10f, 0));
+
+        assertEquals(new ContentPosition(0, 6), state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 13), state.getCursor());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
+        assertFalse(controller.isMagnifierShowing());
+    }
+
+    @Test
+    public void insertionHandleBelowBaseline_requiresTouchSlopBeforeMovingCursorOrShowingMagnifier() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("A new project created in VCode IDE");
+        state.setCursor(new ContentPosition(0, 10));
+        state.setSelectionAnchor(null);
+        state.setInsertionHandleVisible(true);
+
+        TestHost host = new TestHost(state);
+        VisualLayoutEngine layout = createLayout(state);
+        layout.updateFontMetrics(20, 10f, 10f);
+        EditorTouchController controller = new EditorTouchController(RuntimeEnvironment.getApplication(), state, layout, host);
+        controller.updateHandleMetrics(1f);
+
+        // Text row (y=10) and 2dp cushion (y=22) must NOT hit the insertion handle (top=23..bottom=56).
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(100f, 10f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(100f, 22f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_INSERTION, controller.hitTestHandle(100f, 35f));
+
+        long t = SystemClock.uptimeMillis();
+        int slop = controller.getTouchSlopPx();
+        controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 100f, 35f, 0));
+        assertEquals(EditorTouchController.HANDLE_DRAG_INSERTION, controller.getPendingDragHandle());
+        assertFalse(controller.isHandleDragStarted());
+        assertEquals(new ContentPosition(0, 10), state.getCursor());
+        assertFalse(controller.isMagnifierShowing());
+
+        // Small jitter below touch slop keeps cursor fixed and does not start drag.
+        float subSlopDx = Math.max(0f, slop - 2f);
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, 100f + subSlopDx, 35f, 0));
+        assertFalse(controller.isHandleDragStarted());
+        assertEquals(new ContentPosition(0, 10), state.getCursor());
+        assertFalse(controller.isMagnifierShowing());
+
+        // Moving past touch slop promotes to active drag and moves cursor cleanly.
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_MOVE, 100f + Math.max(20f, slop + 5f), 35f, 0));
+        assertTrue(controller.isHandleDragStarted());
+        assertEquals(EditorTouchController.HANDLE_DRAG_INSERTION, controller.getActiveDragHandle());
+        assertTrue(state.getCursor().column > 10);
+
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 30, MotionEvent.ACTION_UP, 100f + Math.max(20f, slop + 5f), 35f, 0));
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getPendingDragHandle());
+        assertFalse(controller.isHandleDragStarted());
+        assertFalse(controller.isMagnifierShowing());
+    }
+
+    @Test
+    public void selectionHandlesBelowBaseline_tappingInsideSelectedTextCollapsesSelectionWithoutGrabbingHandle() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("A new project created in VCode IDE");
+        // Select "project" (indices 6..13).
+        state.setSelectionAnchor(new ContentPosition(0, 6));
+        state.setCursor(new ContentPosition(0, 13));
+
+        TestHost host = new TestHost(state);
+        VisualLayoutEngine layout = createLayout(state);
+        layout.updateFontMetrics(20, 10f, 10f);
+        EditorTouchController controller = new EditorTouchController(RuntimeEnvironment.getApplication(), state, layout, host);
+        controller.updateHandleMetrics(1f);
+
+        // Text row inside selected word must not match either start or end handle.
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(60f, 10f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(100f, 10f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.hitTestHandle(130f, 10f));
+
+        // Single tap directly on "project" collapses selection cleanly to tap position.
+        long t = SystemClock.uptimeMillis();
+        controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 100f, 10f, 0));
+        controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_UP, 100f, 10f, 0));
+        assertEquals(null, state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 10), state.getCursor());
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
+
+        // Re-select 1-char range "p" (6..7) to verify overlap tie-breaking picks closer teardrop center.
+        state.setSelectionAnchor(new ContentPosition(0, 6));
+        state.setCursor(new ContentPosition(0, 7));
+        // startCenterX = 60 - 8 = 52; endCenterX = 70 + 8 = 78.
+        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.hitTestHandle(55f, 35f));
+        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.hitTestHandle(75f, 35f));
     }
 
     private static VisualLayoutEngine createLayout(@NonNull EditorState state) {

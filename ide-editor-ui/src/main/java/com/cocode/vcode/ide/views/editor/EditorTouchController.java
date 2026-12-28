@@ -82,13 +82,17 @@ public final class EditorTouchController {
     private final Handler fallbackHandler = new Handler(Looper.getMainLooper());
     private final int doubleTapTimeoutMs;
     private final int doubleTapSlopPx;
+    private final int touchSlopPx;
 
     private float density = 1f;
     private float handleRadiusPx = 10f;
-    private float handleThresholdPx = 24f;
     private float edgeZonePx = 36f;
     private float drawerEdgeZonePx = 24f;
+    private int pendingDragHandle = HANDLE_DRAG_NONE;
     private int activeDragHandle = HANDLE_DRAG_NONE;
+    private boolean handleDragStarted = false;
+    private float handleDownX = 0f;
+    private float handleDownY = 0f;
     @Nullable
     private ContentPosition fixedDragAnchor = null;
     private float dragTouchOffsetY = 0f;
@@ -155,12 +159,12 @@ public final class EditorTouchController {
         ViewConfiguration vc = ViewConfiguration.get(context);
         this.doubleTapTimeoutMs = ViewConfiguration.getDoubleTapTimeout();
         this.doubleTapSlopPx = vc != null ? vc.getScaledDoubleTapSlop() : 40;
+        this.touchSlopPx = vc != null ? vc.getScaledTouchSlop() : 8;
     }
 
     public void updateHandleMetrics(float density) {
         this.density = Math.max(1f, density);
         this.handleRadiusPx = 5f * this.density;
-        this.handleThresholdPx = 24f * this.density;
         this.edgeZonePx = 36f * this.density;
         this.drawerEdgeZonePx = 24f * this.density;
     }
@@ -171,6 +175,21 @@ public final class EditorTouchController {
 
     public int getActiveDragHandle() {
         return activeDragHandle;
+    }
+
+    @VisibleForTesting
+    public int getPendingDragHandle() {
+        return pendingDragHandle;
+    }
+
+    @VisibleForTesting
+    public boolean isHandleDragStarted() {
+        return handleDragStarted;
+    }
+
+    @VisibleForTesting
+    public int getTouchSlopPx() {
+        return touchSlopPx;
     }
 
     @VisibleForTesting
@@ -219,51 +238,60 @@ public final class EditorTouchController {
         fallbackHandler.removeCallbacks(autoScrollRunnable);
     }
 
+    private void resetHandleDragState() {
+        pendingDragHandle = HANDLE_DRAG_NONE;
+        activeDragHandle = HANDLE_DRAG_NONE;
+        handleDragStarted = false;
+        fixedDragAnchor = null;
+        stopAutoScroll();
+        dismissMagnifier();
+    }
+
     /**
      * Stops active handle dragging, edge auto-scrolling, insertion handle timers, and dismisses
      * any active {@link Magnifier}.
      */
     public void cancelActiveInteractions() {
-        activeDragHandle = HANDLE_DRAG_NONE;
-        fixedDragAnchor = null;
-        stopAutoScroll();
-        dismissMagnifier();
+        resetHandleDragState();
         hideInsertionHandle();
     }
 
     public int hitTestHandle(float touchX, float touchY) {
         int lineHeightPx = layout.getLineHeightPx();
         boolean wordWrap = state.getConfig().wordWrap;
-        float testX = touchX + (wordWrap ? 0 : host.getScrollXPx());
-        float testY = touchY + host.getScrollYPx();
-        float threshold = handleThresholdPx;
+        int scrollX = wordWrap ? 0 : host.getScrollXPx();
+        int scrollY = host.getScrollYPx();
+        int paddingLeft = host.getPaddingLeftPx();
+        int paddingTop = host.getPaddingTopPx();
 
+        // Hit rects sit strictly below the line bottom so taps/long-presses on text rows
+        // never get hijacked by a teardrop handle.
         ContentPosition selectionAnchor = state.getSelectionAnchor();
         if (selectionAnchor != null) {
             ContentPosition cursor = state.getCursor();
             ContentPosition startPos = ContentPosition.min(cursor, selectionAnchor);
             ContentPosition endPos = ContentPosition.max(cursor, selectionAnchor);
-            float bodyOffset = Math.max(4f * density, handleRadiusPx * 1.6f);
 
-            float startTipX = host.getPaddingLeftPx() + layout.getCursorX(startPos.line, startPos.column);
-            float startBottomY = host.getPaddingTopPx() + (layout.absoluteVisualRow(startPos.line, startPos.column) + 1) * lineHeightPx;
-            float startCenterX = startTipX - bodyOffset * 0.7f;
-            float startCenterY = startBottomY + bodyOffset * 0.7f;
-            float startTopY = host.getPaddingTopPx() + layout.absoluteVisualRow(startPos.line, startPos.column) * lineHeightPx;
+            float startViewX = paddingLeft + layout.getCursorX(startPos.line, startPos.column) - scrollX;
+            float startBottomViewY = paddingTop + (layout.absoluteVisualRow(startPos.line, startPos.column) + 1) * lineHeightPx - scrollY;
+            float endViewX = paddingLeft + layout.getCursorX(endPos.line, endPos.column) - scrollX;
+            float endBottomViewY = paddingTop + (layout.absoluteVisualRow(endPos.line, endPos.column) + 1) * lineHeightPx - scrollY;
 
-            float endTipX = host.getPaddingLeftPx() + layout.getCursorX(endPos.line, endPos.column);
-            float endBottomY = host.getPaddingTopPx() + (layout.absoluteVisualRow(endPos.line, endPos.column) + 1) * lineHeightPx;
-            float endCenterX = endTipX + bodyOffset * 0.7f;
-            float endCenterY = endBottomY + bodyOffset * 0.7f;
+            boolean hitStart = touchX >= startViewX - 30f * density
+                    && touchX <= startViewX + 8f * density
+                    && touchY >= startBottomViewY + 2f * density
+                    && touchY <= startBottomViewY + 36f * density;
+            boolean hitEnd = touchX >= endViewX - 8f * density
+                    && touchX <= endViewX + 30f * density
+                    && touchY >= endBottomViewY + 2f * density
+                    && touchY <= endBottomViewY + 36f * density;
 
-            boolean hitStart = Math.abs(testX - startCenterX) < threshold && Math.abs(testY - startCenterY) < threshold
-                    || (Math.abs(testX - startTipX) < threshold && Math.abs(testY - startTopY) < threshold);
-            boolean hitEnd = Math.abs(testX - endCenterX) < threshold && Math.abs(testY - endCenterY) < threshold
-                    || (Math.abs(testX - endTipX) < threshold && Math.abs(testY - endBottomY) < threshold);
             if (hitStart && hitEnd) {
-                float dStart = distSq(testX, testY, startCenterX, startCenterY);
-                float dEnd = distSq(testX, testY, endCenterX, endCenterY);
-                return dStart <= dEnd ? HANDLE_DRAG_START : HANDLE_DRAG_END;
+                float startCenterX = startViewX - 8f * density;
+                float endCenterX = endViewX + 8f * density;
+                return Math.abs(touchX - startCenterX) <= Math.abs(touchX - endCenterX)
+                        ? HANDLE_DRAG_START
+                        : HANDLE_DRAG_END;
             }
             if (hitStart) return HANDLE_DRAG_START;
             if (hitEnd) return HANDLE_DRAG_END;
@@ -272,11 +300,12 @@ public final class EditorTouchController {
 
         if (state.isInsertionHandleVisible() && !state.getConfig().readOnly) {
             ContentPosition cursor = state.getCursor();
-            float cx = host.getPaddingLeftPx() + layout.getCursorX(cursor.line, cursor.column);
-            float bottomY = host.getPaddingTopPx() + (layout.absoluteVisualRow(cursor.line, cursor.column) + 1) * lineHeightPx;
-            float bodyOffset = Math.max(4f * density, handleRadiusPx * 1.6f);
-            float centerY = bottomY + bodyOffset;
-            if (Math.abs(testX - cx) < threshold && Math.abs(testY - centerY) < threshold) {
+            float caretViewX = paddingLeft + layout.getCursorX(cursor.line, cursor.column) - scrollX;
+            float caretBottomViewY = paddingTop + (layout.absoluteVisualRow(cursor.line, cursor.column) + 1) * lineHeightPx - scrollY;
+            if (touchX >= caretViewX - 20f * density
+                    && touchX <= caretViewX + 20f * density
+                    && touchY >= caretBottomViewY + 3f * density
+                    && touchY <= caretBottomViewY + 36f * density) {
                 return HANDLE_DRAG_INSERTION;
             }
         }
@@ -288,41 +317,59 @@ public final class EditorTouchController {
         if (action == MotionEvent.ACTION_DOWN) {
             int hitHandle = hitTestHandle(event.getX(), event.getY());
             if (hitHandle != HANDLE_DRAG_NONE) {
-                host.flushActiveComposingToUndo();
-                activeDragHandle = hitHandle;
-                lastDragX = event.getX();
-                lastDragY = event.getY();
+                pendingDragHandle = hitHandle;
+                activeDragHandle = HANDLE_DRAG_NONE;
+                handleDragStarted = false;
+                handleDownX = event.getX();
+                handleDownY = event.getY();
+                lastDragX = handleDownX;
+                lastDragY = handleDownY;
                 overScroller.abortAnimation();
                 host.requestDisallowParentIntercept(true);
-                prepareHandleDrag(hitHandle, event.getY());
-                host.onSelectionHandleDragStarted();
+                prepareHandleDrag(hitHandle, handleDownY);
                 return true;
             }
-            activeDragHandle = HANDLE_DRAG_NONE;
-            fixedDragAnchor = null;
+            resetHandleDragState();
             host.requestViewFocus();
             overScroller.abortAnimation();
             boolean inDrawerEdge = event.getX() <= drawerEdgeZonePx && host.getScrollXPx() == 0;
             host.requestDisallowParentIntercept(!inDrawerEdge);
         } else if (action == MotionEvent.ACTION_MOVE) {
-            if (activeDragHandle != HANDLE_DRAG_NONE) {
-                lastDragX = event.getX();
-                lastDragY = event.getY();
+            if (pendingDragHandle != HANDLE_DRAG_NONE) {
+                float x = event.getX();
+                float y = event.getY();
+                if (!handleDragStarted) {
+                    float dx = x - handleDownX;
+                    float dy = y - handleDownY;
+                    if (dx * dx + dy * dy < (float) touchSlopPx * touchSlopPx) {
+                        return true;
+                    }
+                    handleDragStarted = true;
+                    activeDragHandle = pendingDragHandle;
+                    host.flushActiveComposingToUndo();
+                    host.onSelectionHandleDragStarted();
+                }
+                lastDragX = x;
+                lastDragY = y;
                 updateHandleDrag(lastDragX, lastDragY);
                 maybeUpdateEdgeAutoScroll(lastDragX, lastDragY);
                 return true;
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            if (activeDragHandle != HANDLE_DRAG_NONE) {
-                int finishedHandle = activeDragHandle;
-                activeDragHandle = HANDLE_DRAG_NONE;
-                fixedDragAnchor = null;
-                stopAutoScroll();
-                dismissMagnifier();
-                if (finishedHandle == HANDLE_DRAG_INSERTION) {
+            if (pendingDragHandle != HANDLE_DRAG_NONE) {
+                int finishedHandle = pendingDragHandle;
+                boolean wasDragging = handleDragStarted;
+                resetHandleDragState();
+                if (finishedHandle == HANDLE_DRAG_INSERTION
+                        && state.isInsertionHandleVisible()
+                        && !state.getConfig().readOnly
+                        && state.getSelectionAnchor() == null) {
                     scheduleInsertionHandleHide();
                 }
-                host.onSelectionHandleDragEnded();
+                if (wasDragging) {
+                    host.onSelectionHandleDragEnded();
+                }
+                host.requestDisallowParentIntercept(false);
                 return true;
             }
             host.requestDisallowParentIntercept(false);
@@ -341,7 +388,6 @@ public final class EditorTouchController {
                     - host.getScrollYPx();
             dragTouchOffsetY = anchorCenterY - touchY;
             fixedDragAnchor = null;
-            updateMagnifierForPosition(cursor);
             return;
         }
 
@@ -359,7 +405,6 @@ public final class EditorTouchController {
                 + (layout.absoluteVisualRow(movingPos.line, movingPos.column) + 0.5f) * lineHeightPx
                 - host.getScrollYPx();
         dragTouchOffsetY = movingCenterY - touchY;
-        updateMagnifierForPosition(movingPos);
     }
 
     private void updateHandleDrag(float touchX, float touchY) {
