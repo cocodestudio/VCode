@@ -126,6 +126,8 @@ class BreadcrumbView @JvmOverloads constructor(
     )
 
     private val container: LinearLayout
+
+    fun hasSegments(): Boolean = container.childCount > 0
     private var cachedProjectName: String? = null
     private var cachedRelativePath: String? = null
     private var cachedBasePathViewCount: Int = 0

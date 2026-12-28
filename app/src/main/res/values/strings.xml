@@ -717,6 +717,8 @@
     <string name="vcode_tour_filetree_longpress_desc">Long-press any file or folder for multi-select, file tools, and per-file Git actions.</string>
     <string name="vcode_tour_filetree_pin_title">Pin File Tree</string>
     <string name="vcode_tour_filetree_pin_desc">Dock the file explorer side-by-side next to your code editor.</string>
+    <string name="vcode_tour_breadcrumb_title">Quick Path &amp; Symbol Jump</string>
+    <string name="vcode_tour_breadcrumb_desc">Tap any folder, file, or symbol in the trail to jump across your project and outline without opening the File Tree.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

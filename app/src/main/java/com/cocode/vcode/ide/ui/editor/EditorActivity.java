@@ -140,6 +140,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean fileTreeTourTriggered = false;
     @Nullable
     private Runnable pendingFileTreeTourRunnable = null;
+    private boolean breadcrumbTourTriggered = false;
+    @Nullable
+    private Runnable pendingBreadcrumbTourRunnable = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -611,6 +614,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 chromeViews.closeFindReplaceIfActive();
                 chromeViews.syncFindReplacePreviewStacking();
                 viewerCoordinator.updateToolbarVisibility();
+                cancelPendingBreadcrumbTour();
             }
         });
 
@@ -677,6 +681,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 }
                 viewerCoordinator.updateActiveViewer(activeFile, isPreview);
                 viewerCoordinator.updateDiagnosticBarVisibility();
+                scheduleBreadcrumbTour();
             }
             viewerCoordinator.updateToolbarVisibility();
         });
@@ -1052,6 +1057,84 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         }
     }
 
+    private void scheduleBreadcrumbTour() {
+        if (breadcrumbTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (pendingEditorTourRunnable != null || (tourCoordinator != null && tourCoordinator.isShowing())) {
+            return;
+        }
+        cancelPendingBreadcrumbTour();
+        pendingBreadcrumbTourRunnable = () -> {
+            pendingBreadcrumbTourRunnable = null;
+            if (breadcrumbTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (binding == null || binding.progressEditorLoading.getVisibility() == View.VISIBLE) {
+                return;
+            }
+            if (!tabletPanePinned && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                return;
+            }
+            if (pendingEditorTourRunnable != null || tourCoordinator == null || tourCoordinator.isShowing()) {
+                return;
+            }
+            CodeEditText activeEditor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+            if (activeEditor != null && activeEditor.isAnyFloatingPopupShowing()) {
+                return;
+            }
+            BreadcrumbView breadcrumb = binding.breadcrumb;
+            if (breadcrumb.getVisibility() != View.VISIBLE
+                    || breadcrumb.getWidth() <= 0
+                    || breadcrumb.getHeight() <= 0
+                    || !breadcrumb.hasSegments()) {
+                return;
+            }
+
+            List<TourStepSpec> steps = Collections.singletonList(
+                    TourStepSpec.forView(
+                            breadcrumb,
+                            getString(R.string.vcode_tour_breadcrumb_title),
+                            getString(R.string.vcode_tour_breadcrumb_desc),
+                            FocoraShape.ROUNDED_RECT,
+                            10f
+                    )
+            );
+            boolean started = tourCoordinator.tryStartTour(
+                    TourKeys.BREADCRUMB,
+                    steps,
+                    true,
+                    false,
+                    externalSingleFileMode,
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.pauseCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    },
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.resumeCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    }
+            );
+            if (started) {
+                breadcrumbTourTriggered = true;
+            }
+        };
+        binding.getRoot().postDelayed(pendingBreadcrumbTourRunnable, 250L);
+    }
+
+    private void cancelPendingBreadcrumbTour() {
+        if (pendingBreadcrumbTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingBreadcrumbTourRunnable);
+            pendingBreadcrumbTourRunnable = null;
+        }
+    }
+
     public TourCoordinator getTourCoordinator() {
         return tourCoordinator;
     }
@@ -1059,6 +1142,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        cancelPendingBreadcrumbTour();
         cancelPendingFileTreeTour();
         if (pendingEditorTourRunnable != null && binding != null) {
             binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
@@ -1188,6 +1272,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     protected void onDestroy() {
+        cancelPendingBreadcrumbTour();
         cancelPendingFileTreeTour();
         if (pendingEditorTourRunnable != null && binding != null) {
             binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
@@ -1217,5 +1302,6 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override public void showReferences(List<LspLocation> result) { dialogRouter.showReferences(result); }
     @Override public void reportBreadcrumbSymbols(File file, List<BreadcrumbView.BreadcrumbSymbol> symbols) {
         viewerCoordinator.reportBreadcrumbSymbols(file, symbols);
+        scheduleBreadcrumbTour();
     }
 }
