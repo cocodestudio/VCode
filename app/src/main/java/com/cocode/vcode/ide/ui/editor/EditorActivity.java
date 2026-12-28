@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.ui.editor;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -65,6 +66,7 @@ import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.common.ValidationRule;
 import com.cocode.focora.FocoraShape;
+import com.cocode.vcode.ide.ui.tour.PopupMirrorSpec;
 import com.cocode.vcode.ide.ui.tour.TourCoordinator;
 import com.cocode.vcode.ide.ui.tour.TourKeys;
 import com.cocode.vcode.ide.ui.tour.TourStepSpec;
@@ -75,8 +77,10 @@ import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.CodeEditorLayout;
 import com.cocode.vcode.ide.views.DiagnosticBar;
 import com.cocode.vcode.ide.views.QuickSymbolBar;
+import com.cocode.vcode.ide.views.SelectionToolbar;
 
 import kotlin.Unit;
 
@@ -143,6 +147,11 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean breadcrumbTourTriggered = false;
     @Nullable
     private Runnable pendingBreadcrumbTourRunnable = null;
+    private boolean selectionMoreTourTriggered = false;
+    @Nullable
+    private Runnable pendingSelectionMoreTourRunnable = null;
+    @Nullable
+    private SelectionToolbar observedSelectionToolbar = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -615,6 +624,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 chromeViews.syncFindReplacePreviewStacking();
                 viewerCoordinator.updateToolbarVisibility();
                 cancelPendingBreadcrumbTour();
+                cancelPendingSelectionMoreTour();
+                detachSelectionToolbarTourListener();
             }
         });
 
@@ -681,6 +692,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 }
                 viewerCoordinator.updateActiveViewer(activeFile, isPreview);
                 viewerCoordinator.updateDiagnosticBarVisibility();
+                bindSelectionToolbarTourListener();
                 scheduleBreadcrumbTour();
             }
             viewerCoordinator.updateToolbarVisibility();
@@ -1135,6 +1147,132 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         }
     }
 
+    private void bindSelectionToolbarTourListener() {
+        IFileViewer activeViewer = viewerCoordinator != null ? viewerCoordinator.getActiveViewer() : null;
+        SelectionToolbar toolbar = null;
+        if (activeViewer instanceof CodeFileViewer) {
+            CodeEditorLayout layout = ((CodeFileViewer) activeViewer).getEditorLayout();
+            if (layout != null) {
+                toolbar = layout.getSelectionToolbar();
+            }
+        }
+        if (toolbar == observedSelectionToolbar) {
+            return;
+        }
+        detachSelectionToolbarTourListener();
+        if (toolbar == null) {
+            return;
+        }
+        observedSelectionToolbar = toolbar;
+        final SelectionToolbar trackedToolbar = toolbar;
+        trackedToolbar.setOnTourAvailabilityChangedListener(available -> {
+            if (Boolean.TRUE.equals(available)) {
+                scheduleSelectionMoreTour(trackedToolbar);
+            } else {
+                cancelPendingSelectionMoreTour();
+            }
+            return Unit.INSTANCE;
+        });
+    }
+
+    private void detachSelectionToolbarTourListener() {
+        cancelPendingSelectionMoreTour();
+        if (observedSelectionToolbar != null) {
+            observedSelectionToolbar.clearTourSuspend();
+            observedSelectionToolbar.setOnTourAvailabilityChangedListener(null);
+            observedSelectionToolbar = null;
+        }
+    }
+
+    private void scheduleSelectionMoreTour(@NonNull SelectionToolbar toolbar) {
+        if (selectionMoreTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+            return;
+        }
+        cancelPendingSelectionMoreTour();
+        pendingSelectionMoreTourRunnable = () -> {
+            pendingSelectionMoreTourRunnable = null;
+            if (selectionMoreTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (!tabletPanePinned && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                return;
+            }
+            if (pendingEditorTourRunnable != null || tourCoordinator == null || tourCoordinator.isShowing()) {
+                return;
+            }
+            CodeEditText activeEditor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+            if (activeEditor == null
+                    || !activeEditor.hasSelection()
+                    || activeEditor.isReadOnly()
+                    || activeEditor.isAnyFloatingPopupShowing()) {
+                return;
+            }
+            if (toolbar != observedSelectionToolbar || !toolbar.isVisible() || toolbar.isMoreMenuShowing()) {
+                return;
+            }
+            View popupContentView = toolbar.getPopupContentViewForTour();
+            RectF moreBounds = toolbar.getMoreAnchorBounds();
+            if (popupContentView == null || moreBounds == null || moreBounds.isEmpty()) {
+                return;
+            }
+
+            List<TourStepSpec> steps = Collections.singletonList(
+                    TourStepSpec.forScreenRect(
+                            moreBounds,
+                            getString(R.string.vcode_tour_selection_more_title),
+                            getString(R.string.vcode_tour_selection_more_desc),
+                            FocoraShape.CIRCLE,
+                            12f,
+                            false
+                    )
+            );
+            PopupMirrorSpec mirrorSpec = new PopupMirrorSpec(
+                    popupContentView,
+                    toolbar::suspendForTour,
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null && !viewerCoordinator.isReadOnly() && editor.hasSelection()) {
+                            editor.requestFocus();
+                        }
+                        toolbar.resumeAfterTour();
+                    }
+            );
+            boolean started = tourCoordinator.tryStartTour(
+                    TourKeys.SELECTION_MORE,
+                    steps,
+                    true,
+                    true,
+                    externalSingleFileMode,
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.pauseCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    },
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.resumeCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    },
+                    mirrorSpec
+            );
+            if (started) {
+                selectionMoreTourTriggered = true;
+            }
+        };
+        binding.getRoot().postDelayed(pendingSelectionMoreTourRunnable, 300L);
+    }
+
+    private void cancelPendingSelectionMoreTour() {
+        if (pendingSelectionMoreTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingSelectionMoreTourRunnable);
+            pendingSelectionMoreTourRunnable = null;
+        }
+    }
+
     public TourCoordinator getTourCoordinator() {
         return tourCoordinator;
     }
@@ -1142,6 +1280,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        cancelPendingSelectionMoreTour();
         cancelPendingBreadcrumbTour();
         cancelPendingFileTreeTour();
         if (pendingEditorTourRunnable != null && binding != null) {
@@ -1272,6 +1411,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     protected void onDestroy() {
+        detachSelectionToolbarTourListener();
         cancelPendingBreadcrumbTour();
         cancelPendingFileTreeTour();
         if (pendingEditorTourRunnable != null && binding != null) {

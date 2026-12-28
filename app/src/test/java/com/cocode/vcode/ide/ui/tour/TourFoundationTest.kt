@@ -166,6 +166,24 @@ class TourFoundationTest {
     }
 
     @Test
+    fun convertScreenRectToContentRect_alignsPopupMirrorAndSpotlightUnderStatusBarAndSplitScreen() {
+        // Simulate split-screen + status bar where android.R.id.content starts at (54, 120) on screen.
+        val converted = TourCoordinator.convertScreenRectToContentRect(
+            screenRect = RectF(454f, 620f, 580f, 734f),
+            contentScreenX = 54,
+            contentScreenY = 120,
+            contentWidth = 1026,
+            contentHeight = 2000
+        )
+
+        assertNotNull(converted)
+        assertEquals(400f, converted!!.left, 0.001f)
+        assertEquals(500f, converted.top, 0.001f)
+        assertEquals(526f, converted.right, 0.001f)
+        assertEquals(614f, converted.bottom, 0.001f)
+    }
+
+    @Test
     fun tourStepSpec_defaultsToBlockingTargetClicks() {
         val context = RuntimeEnvironment.getApplication()
         val spec = TourStepSpec.forView(

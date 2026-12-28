@@ -2,10 +2,14 @@ package com.cocode.vcode.ide.ui.tour
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.RectF
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.DialogFragment
@@ -22,7 +26,19 @@ import com.cocode.focora.FocoraStep
 sealed class TourTarget {
     data class ViewTarget(val view: View) : TourTarget()
     data class WindowRectTarget(val rectProvider: () -> RectF?) : TourTarget()
+    data class ScreenRectTarget(val rectProvider: () -> RectF?) : TourTarget()
 }
+
+/**
+ * Snapshots a floating [PopupWindow]'s content view into an inert in-window [ImageView] inside
+ * `android.R.id.content` so Focora `1.0.6`'s scrim, spotlight cutout, and tooltip card always
+ * render above the mirrored popup.
+ */
+data class PopupMirrorSpec(
+    val popupContentView: View,
+    val onSuspendPopup: Runnable,
+    val onRestorePopup: Runnable
+)
 
 data class TourStepSpec(
     val target: TourTarget,
@@ -53,6 +69,48 @@ data class TourStepSpec(
             cornerRadiusDp = cornerRadiusDp,
             allowTargetClick = allowTargetClick
         )
+
+        @JvmStatic
+        @JvmOverloads
+        fun forWindowRect(
+            windowRect: RectF,
+            title: String,
+            description: String,
+            shape: FocoraShape = FocoraShape.ROUNDED_RECT,
+            cornerRadiusDp: Float = 12f,
+            allowTargetClick: Boolean = false
+        ): TourStepSpec {
+            val snapshot = RectF(windowRect)
+            return TourStepSpec(
+                target = TourTarget.WindowRectTarget { RectF(snapshot) },
+                title = title,
+                description = description,
+                shape = shape,
+                cornerRadiusDp = cornerRadiusDp,
+                allowTargetClick = allowTargetClick
+            )
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun forScreenRect(
+            screenRect: RectF,
+            title: String,
+            description: String,
+            shape: FocoraShape = FocoraShape.ROUNDED_RECT,
+            cornerRadiusDp: Float = 12f,
+            allowTargetClick: Boolean = false
+        ): TourStepSpec {
+            val snapshot = RectF(screenRect)
+            return TourStepSpec(
+                target = TourTarget.ScreenRectTarget { RectF(snapshot) },
+                title = title,
+                description = description,
+                shape = shape,
+                cornerRadiusDp = cornerRadiusDp,
+                allowTargetClick = allowTargetClick
+            )
+        }
     }
 }
 
@@ -69,6 +127,9 @@ class TourCoordinator @JvmOverloads constructor(
     private var activeTour: Focora? = null
     private var activeOnFinished: (() -> Unit)? = null
     private var touchShieldView: View? = null
+    private var mirrorImageView: ImageView? = null
+    private var mirrorBitmap: Bitmap? = null
+    private var activePopupMirror: PopupMirrorSpec? = null
     private var activeStepAllowFlags: List<Boolean> = emptyList()
 
     fun isShowing(): Boolean = activeTour?.isRunning == true
@@ -81,7 +142,8 @@ class TourCoordinator @JvmOverloads constructor(
         allowWhenImeVisible: Boolean = false,
         isExternalSingleFile: Boolean = false,
         onBeforeStart: (() -> Unit)? = null,
-        onFinished: (() -> Unit)? = null
+        onFinished: (() -> Unit)? = null,
+        popupMirror: PopupMirrorSpec? = null
     ): Boolean {
         if (activity.isFinishing || activity.isDestroyed) {
             return false
@@ -132,8 +194,15 @@ class TourCoordinator @JvmOverloads constructor(
         resolvedSteps.forEach(builder::addStep)
 
         onBeforeStart?.invoke()
-        // Insert a transparent touch-consuming shield directly under Focora's overlay because
-        // Focora 1.0.6 unconditionally passes touches inside the spotlight cutout downward.
+        // Layer order inside android.R.id.content: Activity UI -> popup mirror -> touch shield -> FocoraOverlayView.
+        if (popupMirror != null) {
+            if (!installPopupMirror(popupMirror)) {
+                onFinished?.invoke()
+                return false
+            }
+            activePopupMirror = popupMirror
+            popupMirror.onSuspendPopup.run()
+        }
         installTouchShield(blockTouches = !activeStepAllowFlags.first())
         val focora = builder.build()
         activeTour = focora
@@ -141,12 +210,15 @@ class TourCoordinator @JvmOverloads constructor(
         focora.start()
 
         // Focora returns immediately without running if Smart Step Tracking determines all steps
-        // were already seen; clear local state and shield right away so taps work normally.
+        // were already seen; roll back mirror, shield, and onBeforeStart state cleanly.
         if (!focora.isRunning) {
             removeTouchShield()
+            removePopupMirrorAndRestore()
             activeStepAllowFlags = emptyList()
             activeTour = null
+            val rollback = activeOnFinished
             activeOnFinished = null
+            rollback?.invoke()
             return false
         }
         return true
@@ -178,11 +250,70 @@ class TourCoordinator @JvmOverloads constructor(
 
     private fun finishActiveTour() {
         removeTouchShield()
+        removePopupMirrorAndRestore()
         activeStepAllowFlags = emptyList()
         activeTour = null
         val callback = activeOnFinished
         activeOnFinished = null
         callback?.invoke()
+    }
+
+    private fun installPopupMirror(spec: PopupMirrorSpec): Boolean {
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return false
+        val popupView = spec.popupContentView
+        if (!popupView.isAttachedToWindow || popupView.width <= 0 || popupView.height <= 0) {
+            return false
+        }
+
+        val popupScreen = IntArray(2)
+        popupView.getLocationOnScreen(popupScreen)
+        val contentScreen = IntArray(2)
+        contentRoot.getLocationOnScreen(contentScreen)
+        val leftInContent = popupScreen[0] - contentScreen[0]
+        val topInContent = popupScreen[1] - contentScreen[1]
+
+        val bitmap = try {
+            Bitmap.createBitmap(popupView.width, popupView.height, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            return false
+        }
+        val canvas = Canvas(bitmap)
+        popupView.draw(canvas)
+
+        val mirror = ImageView(activity).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_XY
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val lp = FrameLayout.LayoutParams(bitmap.width, bitmap.height).apply {
+            leftMargin = leftInContent
+            topMargin = topInContent
+        }
+        contentRoot.addView(mirror, lp)
+        mirrorImageView = mirror
+        mirrorBitmap = bitmap
+        return true
+    }
+
+    private fun removePopupMirrorAndRestore() {
+        val mirror = mirrorImageView
+        mirrorImageView = null
+        if (mirror != null) {
+            mirror.setImageDrawable(null)
+            (mirror.parent as? ViewGroup)?.removeView(mirror)
+        }
+        val bmp = mirrorBitmap
+        mirrorBitmap = null
+        if (bmp != null && !bmp.isRecycled) {
+            bmp.recycle()
+        }
+        val spec = activePopupMirror
+        activePopupMirror = null
+        if (spec != null && !activity.isFinishing && !activity.isDestroyed) {
+            spec.onRestorePopup.run()
+        }
     }
 
     private fun installTouchShield(blockTouches: Boolean) {
@@ -215,6 +346,8 @@ class TourCoordinator @JvmOverloads constructor(
         val contentView = activity.findViewById<View>(android.R.id.content) ?: return emptyList()
         val contentLocation = IntArray(2)
         contentView.getLocationInWindow(contentLocation)
+        val contentScreenLocation = IntArray(2)
+        contentView.getLocationOnScreen(contentScreenLocation)
         val contentWidth = contentView.width
         val contentHeight = contentView.height
 
@@ -234,6 +367,18 @@ class TourCoordinator @JvmOverloads constructor(
                         windowRect = windowRect,
                         contentX = contentLocation[0],
                         contentY = contentLocation[1],
+                        contentWidth = contentWidth,
+                        contentHeight = contentHeight
+                    ) ?: continue
+                    FocoraStep.Builder(relativeRect)
+                }
+
+                is TourTarget.ScreenRectTarget -> {
+                    val screenRect = target.rectProvider() ?: continue
+                    val relativeRect = convertScreenRectToContentRect(
+                        screenRect = screenRect,
+                        contentScreenX = contentScreenLocation[0],
+                        contentScreenY = contentScreenLocation[1],
                         contentWidth = contentWidth,
                         contentHeight = contentHeight
                     ) ?: continue
@@ -301,6 +446,25 @@ class TourCoordinator @JvmOverloads constructor(
             }
             return RectF(left, top, right, bottom)
         }
+
+        /**
+         * Converts a screen-space [RectF] (`getLocationOnScreen` origin) into
+         * `android.R.id.content`-relative coordinates so popup mirrors and spotlight rects share
+         * the exact same origin across edge-to-edge insets and split-screen windows.
+         */
+        fun convertScreenRectToContentRect(
+            screenRect: RectF,
+            contentScreenX: Int,
+            contentScreenY: Int,
+            contentWidth: Int,
+            contentHeight: Int
+        ): RectF? = convertWindowRectToContentRect(
+            windowRect = screenRect,
+            contentX = contentScreenX,
+            contentY = contentScreenY,
+            contentWidth = contentWidth,
+            contentHeight = contentHeight
+        )
 
         private fun isNightModeActive(activity: Activity): Boolean {
             val mask = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK

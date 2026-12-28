@@ -719,6 +719,8 @@
     <string name="vcode_tour_filetree_pin_desc">Dock the file explorer side-by-side next to your code editor.</string>
     <string name="vcode_tour_breadcrumb_title">Quick Path &amp; Symbol Jump</string>
     <string name="vcode_tour_breadcrumb_desc">Tap any folder, file, or symbol in the trail to jump across your project and outline without opening the File Tree.</string>
+    <string name="vcode_tour_selection_more_title">More Code Actions</string>
+    <string name="vcode_tour_selection_more_desc">Copy or move lines up and down, toggle comments, or format your selection.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +47,8 @@ class SelectionToolbar(private val context: Context) {
     private var moreMenuPopup: PopupWindow? = null
     private var moreMenu: CustomPopupMenu? = null
     private val moreAnchorRect = Rect()
+    private var onTourAvailabilityChanged: ((Boolean) -> Unit)? = null
+    private var tourSuspended = false
 
     private var logicallyVisible = false
     private var lastPopupX = 0
@@ -91,9 +94,14 @@ class SelectionToolbar(private val context: Context) {
                 composeContentHeight = 0
                 lastPlacedWidth = 0
                 lastPlacedHeight = 0
-                moreAnchorRect.setEmpty()
+                if (!tourSuspended) {
+                    moreAnchorRect.setEmpty()
+                }
                 toolbarState = toolbarState.copy(isVisible = false)
                 owner.onDismiss()
+                if (!tourSuspended) {
+                    onTourAvailabilityChanged?.invoke(false)
+                }
             }
         }
         viewTreeOwner = owner
@@ -164,12 +172,14 @@ class SelectionToolbar(private val context: Context) {
         )
 
         updatePosition()
+        onTourAvailabilityChanged?.invoke(showMore)
     }
 
-    /**
-     * Hides the toolbar and any open overflow menu.
-     */
     fun hide() {
+        if (tourSuspended) {
+            return
+        }
+        onTourAvailabilityChanged?.invoke(false)
         dismissMoreMenu(immediate = false)
         logicallyVisible = false
         val pw = popupWindow
@@ -192,6 +202,8 @@ class SelectionToolbar(private val context: Context) {
      * Synchronously dismisses the toolbar and overflow menu without exit animation.
      */
     fun hideImmediate() {
+        tourSuspended = false
+        onTourAvailabilityChanged?.invoke(false)
         dismissMoreMenu(immediate = true)
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
         logicallyVisible = false
@@ -226,6 +238,65 @@ class SelectionToolbar(private val context: Context) {
     fun getMoreMenuPopup(): PopupWindow? = moreMenuPopup
 
     fun getMoreMenu(): CustomPopupMenu? = moreMenu
+
+    fun setOnTourAvailabilityChangedListener(listener: ((Boolean) -> Unit)?) {
+        onTourAvailabilityChanged = listener
+    }
+
+    fun getMoreAnchorBounds(): RectF? {
+        if (!isVisible() || !toolbarState.showMore || moreAnchorRect.isEmpty) {
+            return null
+        }
+        return RectF(moreAnchorRect)
+    }
+
+    fun getPopupContentViewForTour(): View? {
+        if (!isVisible()) {
+            return null
+        }
+        val content = popupWindow?.contentView ?: return null
+        if (!content.isAttachedToWindow || content.width <= 0 || content.height <= 0) {
+            return null
+        }
+        return content
+    }
+
+    /**
+     * Dismisses the real [PopupWindow] while an in-window mirror bitmap represents the toolbar
+     * underneath Focora's spotlight overlay, keeping selection state intact.
+     */
+    fun suspendForTour() {
+        tourSuspended = true
+        dismissMoreMenu(immediate = true)
+        mainHandler.removeCallbacks(forcedExitDismissRunnable)
+        val pw = popupWindow
+        if (pw != null && pw.isShowing) {
+            pw.dismiss()
+        }
+        viewTreeOwner?.onDismiss()
+    }
+
+    /**
+     * Clears suspended state and re-shows the interactive [PopupWindow] if the editor still has
+     * an active writable selection.
+     */
+    fun resumeAfterTour() {
+        if (!tourSuspended) {
+            return
+        }
+        tourSuspended = false
+        val ed = editor ?: return
+        if (ed.isAttachedToWindow && ed.hasSelection() && !ed.isReadOnly) {
+            show()
+        }
+    }
+
+    /**
+     * Clears suspended state without re-showing (used during tab switch or Activity teardown).
+     */
+    fun clearTourSuspend() {
+        tourSuspended = false
+    }
 
     fun isVisible(): Boolean = logicallyVisible && (popupWindow?.isShowing == true)
 
@@ -505,6 +576,7 @@ class SelectionToolbar(private val context: Context) {
             dismissMoreMenu()
             return
         }
+        onTourAvailabilityChanged?.invoke(false)
         val ed = editor ?: return
 
         val popup = CustomPopupMenu(context, ed)

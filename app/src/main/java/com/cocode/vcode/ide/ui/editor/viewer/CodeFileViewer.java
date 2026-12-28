@@ -678,6 +678,11 @@ public class CodeFileViewer implements IFileViewer {
         return currentFile;
     }
 
+    @Nullable
+    public CodeEditorLayout getEditorLayout() {
+        return editorLayout;
+    }
+
     @Override
     public CodeEditText getCodeEditor() {
         return codeEditText;
