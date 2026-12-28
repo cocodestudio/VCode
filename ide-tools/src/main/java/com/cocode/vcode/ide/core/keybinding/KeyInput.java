@@ -55,17 +55,43 @@ public final class KeyInput {
     public final boolean alt;
     public final boolean shift;
     public final boolean meta;
+    public final boolean rightAlt;
+    public final int unicodeChar;
 
     public KeyInput(int keyCode, boolean ctrl, boolean alt, boolean shift, boolean meta) {
-        this(keyCode, true, ctrl, alt, shift, meta);
+        this(keyCode, true, ctrl, alt, shift, meta, false, 0);
     }
 
     public KeyInput(int keyCode, boolean actionDown, boolean ctrl, boolean alt, boolean shift, boolean meta) {
+        this(keyCode, actionDown, ctrl, alt, shift, meta, false, 0);
+    }
+
+    public KeyInput(int keyCode,
+                    boolean actionDown,
+                    boolean ctrl,
+                    boolean alt,
+                    boolean shift,
+                    boolean meta,
+                    boolean rightAlt,
+                    int unicodeChar) {
         this.keyCode = keyCode;
         this.actionDown = actionDown;
         this.ctrl = ctrl;
         this.alt = alt;
         this.shift = shift;
         this.meta = meta;
+        this.rightAlt = rightAlt;
+        this.unicodeChar = unicodeChar;
+    }
+
+    /**
+     * Returns true when this event represents an AltGr printable character (e.g. {@code '{'},
+     * {@code '}'}, {@code '@'}, {@code '\\'} on international keyboards) so shortcut resolution
+     * never hijacks text entry.
+     */
+    public boolean isAltGrPrintable() {
+        return ((ctrl && alt) || rightAlt)
+                && unicodeChar != 0
+                && !Character.isISOControl(unicodeChar);
     }
 }

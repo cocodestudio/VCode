@@ -84,6 +84,8 @@ public final class Content implements CharSequence {
     private volatile int cachedTextModCount = -1;
     @Nullable
     private volatile TextTransaction lastTransaction = null;
+    @NonNull
+    private volatile LineEnding detectedLineEnding = LineEnding.LF;
 
     /**
      * Per-thread line cursor cache turning sequential {@link #charAt(int)} scans
@@ -188,18 +190,20 @@ public final class Content implements CharSequence {
      * this instance's live state. Safe to call from a background thread.
      */
     public static LoadedLines prepareLoad(String text) {
+        LineEnding lineEnding = LineEnding.detect(text);
+        String normalized = LineEnding.normalizeToLf(text);
         ArrayList<ContentLine> newLines = new ArrayList<>();
-        if (text == null || text.isEmpty()) {
+        if (normalized.isEmpty()) {
             newLines.add(new ContentLine());
         } else {
             int start = 0;
-            for (int i = 0; i < text.length(); i++) {
-                if (text.charAt(i) == '\n') {
-                    newLines.add(new ContentLine(text.substring(start, i)));
+            for (int i = 0; i < normalized.length(); i++) {
+                if (normalized.charAt(i) == '\n') {
+                    newLines.add(new ContentLine(normalized.substring(start, i)));
                     start = i + 1;
                 }
             }
-            newLines.add(new ContentLine(text.substring(start)));
+            newLines.add(new ContentLine(normalized.substring(start)));
         }
 
         int n = newLines.size();
@@ -219,7 +223,7 @@ public final class Content implements CharSequence {
                 newUtf8Bit[j] += newUtf8Bit[i + 1];
             }
         }
-        return new LoadedLines(newLines, newBit, newUtf8Bit, capacity, longest);
+        return new LoadedLines(newLines, newBit, newUtf8Bit, capacity, longest, lineEnding);
     }
 
     private static int indexOfNewline(CharSequence s, int fromIndex) {
@@ -271,6 +275,8 @@ public final class Content implements CharSequence {
                        @Nullable ContentPosition beforeCursor,
                        @Nullable ContentPosition afterCursor) {
         if (text == null || text.length() == 0) return;
+        CharSequence normalizedText = LineEnding.normalizeToLf(text);
+        if (normalizedText.length() == 0) return;
         EditOrigin safeOrigin = origin != null ? origin : EditOrigin.PROGRAMMATIC;
         boolean hasListeners = !listeners.isEmpty();
         int startByte = 0, newEndByte = 0, safeLine = 0, safeCol = 0, startColByte = 0;
@@ -286,7 +292,7 @@ public final class Content implements CharSequence {
                 startByte = lines.isEmpty() ? 0 : queryUtf8PrefixSum(safeLine - 1) + startColByte;
                 oldTotalBytes = lines.isEmpty() ? 0 : queryUtf8PrefixSum(lines.size() - 1) - 1;
             }
-            insertInternal(line, column, text);
+            insertInternal(line, column, normalizedText);
             modCount++;
             cachedFullText = null;
             baseVer = version.get();
@@ -300,10 +306,11 @@ public final class Content implements CharSequence {
         } finally {
             lock.writeLock().unlock();
         }
-        ContentPosition charEnd = UndoStack.advancePosition(safeLine, safeCol, text.toString());
+        String insertedStr = normalizedText.toString();
+        ContentPosition charEnd = UndoStack.advancePosition(safeLine, safeCol, insertedStr);
         Utf8EditRecord utf8Record = null;
         if (hasListeners) {
-            long rc = computeUtf8RowColDelta(safeLine, startColByte, text);
+            long rc = computeUtf8RowColDelta(safeLine, startColByte, normalizedText);
             int newEndRow = (int) (rc >>> 32);
             int newEndColByte = (int) (rc & 0xFFFFFFFFL);
             utf8Record = new Utf8EditRecord(baseVer, newVer, startByte, startByte, newEndByte,
@@ -314,13 +321,13 @@ public final class Content implements CharSequence {
         TextTransaction tx = new TextTransaction(
                 baseVer, newVer, safeOrigin,
                 safeLine, safeCol, safeLine, safeCol, charEnd.line, charEnd.column,
-                text.toString(), "", utf8Record, resolvedBefore, resolvedAfter);
+                insertedStr, "", utf8Record, resolvedBefore, resolvedAfter);
         this.lastTransaction = tx;
         if (hasListeners) {
             notifyUtf8Edit(baseVer, newVer, startByte, startByte, newEndByte,
                     safeLine, startColByte, safeLine, startColByte,
                     utf8Record.newEndRow, utf8Record.newEndColByte);
-            notifyInsert(line, column, text);
+            notifyInsert(line, column, normalizedText);
             notifyTransaction(tx);
         }
     }
@@ -438,7 +445,7 @@ public final class Content implements CharSequence {
                         @Nullable ContentPosition beforeCursor,
                         @Nullable ContentPosition afterCursor) {
         int deletedLength;
-        CharSequence safeNewText = newText != null ? newText : "";
+        CharSequence safeNewText = LineEnding.normalizeToLf(newText);
         EditOrigin safeOrigin = origin != null ? origin : EditOrigin.PROGRAMMATIC;
         boolean hasListeners = !listeners.isEmpty();
         int sLine = 0, sCol = 0, sColByte = 0, startByte = 0, eLine = 0, eCol = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
@@ -524,23 +531,26 @@ public final class Content implements CharSequence {
      * Used when loading a new file. Resets the version counter.
      */
     public void loadText(String text) {
+        LineEnding lineEnding = LineEnding.detect(text);
+        String normalized = LineEnding.normalizeToLf(text);
         lock.writeLock().lock();
         try {
             lines.clear();
-            if (text == null || text.isEmpty()) {
+            if (normalized.isEmpty()) {
                 lines.add(new ContentLine());
             } else {
                 // Split on '\n', keeping each segment as a ContentLine
                 int start = 0;
-                for (int i = 0; i < text.length(); i++) {
-                    if (text.charAt(i) == '\n') {
-                        lines.add(new ContentLine(text.substring(start, i)));
+                for (int i = 0; i < normalized.length(); i++) {
+                    if (normalized.charAt(i) == '\n') {
+                        lines.add(new ContentLine(normalized.substring(start, i)));
                         start = i + 1;
                     }
                 }
                 // Last line (no trailing newline)
-                lines.add(new ContentLine(text.substring(start)));
+                lines.add(new ContentLine(normalized.substring(start)));
             }
+            detectedLineEnding = lineEnding;
             rebuildBit();
             modCount++;
             cachedFullText = null;
@@ -564,12 +574,22 @@ public final class Content implements CharSequence {
             utf8Bit = loaded.utf8Bit;
             bitCapacity = loaded.bitCapacity;
             cachedMaxLineLength = loaded.longestLineLength;
+            detectedLineEnding = loaded.lineEnding != null ? loaded.lineEnding : LineEnding.LF;
             modCount++;
             cachedFullText = null;
             version.incrementAndGet();
         } finally {
             lock.writeLock().unlock();
         }
+    }
+
+    @NonNull
+    public LineEnding getLineEnding() {
+        return detectedLineEnding;
+    }
+
+    public void setLineEnding(@Nullable LineEnding lineEnding) {
+        this.detectedLineEnding = lineEnding != null ? lineEnding : LineEnding.LF;
     }
 
     /**
@@ -859,6 +879,42 @@ public final class Content implements CharSequence {
     @Override
     public String toString() {
         return getText();
+    }
+
+    /**
+     * Returns the full document text serialized with this document's detected {@link LineEnding}.
+     */
+    @NonNull
+    public String toFullTextWithLineEnding() {
+        return toString(detectedLineEnding);
+    }
+
+    /**
+     * Returns the full document text joining lines with the requested {@link LineEnding}.
+     */
+    @NonNull
+    public String toString(@Nullable LineEnding lineEnding) {
+        LineEnding effective = lineEnding != null ? lineEnding : LineEnding.LF;
+        if (effective == LineEnding.LF) {
+            return getText();
+        }
+        String sep = effective.getSequence();
+        lock.readLock().lock();
+        try {
+            int n = lines.size();
+            int total = (int) (bitQuery(n) - 1);
+            int extra = Math.max(0, n - 1) * (sep.length() - 1);
+            StringBuilder sb = new StringBuilder(Math.max(0, total + extra));
+            for (int i = 0; i < n; i++) {
+                lines.get(i).appendTo(sb);
+                if (i < n - 1) {
+                    sb.append(sep);
+                }
+            }
+            return sb.toString();
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
     /**
@@ -1291,17 +1347,25 @@ public final class Content implements CharSequence {
 
     public static final class LoadedLines {
         public final int longestLineLength;
+        @NonNull
+        public final LineEnding lineEnding;
         private final ArrayList<ContentLine> lines;
         private final long[] bit;
         private final int[] utf8Bit;
         private final int bitCapacity;
 
-        private LoadedLines(ArrayList<ContentLine> lines, long[] bit, int[] utf8Bit, int bitCapacity, int longestLineLength) {
+        private LoadedLines(ArrayList<ContentLine> lines,
+                            long[] bit,
+                            int[] utf8Bit,
+                            int bitCapacity,
+                            int longestLineLength,
+                            @NonNull LineEnding lineEnding) {
             this.lines = lines;
             this.bit = bit;
             this.utf8Bit = utf8Bit;
             this.bitCapacity = bitCapacity;
             this.longestLineLength = longestLineLength;
+            this.lineEnding = lineEnding;
         }
     }
 

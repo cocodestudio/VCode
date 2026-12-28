@@ -288,7 +288,7 @@ public class KeybindingManager {
     public KeyCommand findCommand(@Nullable KeyInput input,
                                   @NonNull KeyCommand.Scope activeScope,
                                   @Nullable ModalKeyTarget focusedEditor) {
-        if (input == null || !input.actionDown) {
+        if (input == null || !input.actionDown || input.isAltGrPrintable()) {
             return null;
         }
         ensureLoaded();
@@ -313,18 +313,42 @@ public class KeybindingManager {
                     }
                 }
             }
+
+            if (fallbackGlobal != null) {
+                return fallbackGlobal;
+            }
+
+            // Secondary default aliases (e.g. Ctrl+Shift+Z for REDO) only apply while the command
+            // remains at its untouched default binding and no explicit binding claimed this chord.
+            for (KeyCommand cmd : KeyCommand.values()) {
+                List<KeyStroke> aliases = cmd.getDefaultAliases();
+                if (aliases.isEmpty() || isCustomizedLocked(cmd)) {
+                    continue;
+                }
+                for (KeyStroke alias : aliases) {
+                    if (alias.matches(input)) {
+                        if (cmd.getScope() == activeScope) {
+                            return cmd;
+                        }
+                        if (activeScope == KeyCommand.Scope.EDITOR && cmd.getScope() == KeyCommand.Scope.GLOBAL) {
+                            if (fallbackGlobal == null) {
+                                fallbackGlobal = cmd;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        if (fallbackGlobal != null) {
-            return fallbackGlobal;
-        }
+        return fallbackGlobal;
+    }
 
-        // Standard alias: Ctrl+Shift+Z / Cmd+Shift+Z maps to REDO
-        if (input.keyCode == KeyInput.KEYCODE_Z && (input.ctrl || input.meta) && input.shift) {
-            return KeyCommand.REDO;
-        }
-
-        return null;
+    private boolean isCustomizedLocked(@NonNull KeyCommand command) {
+        KeyStroke current = activeBindings.get(command);
+        KeyStroke def = KeyStroke.fromString(command.getDefaultKeySpec());
+        if (current == null && def == null) return false;
+        if (current == null || def == null) return true;
+        return !current.equals(def);
     }
 
     /**
@@ -354,11 +378,9 @@ public class KeybindingManager {
      */
     public boolean isCustomized(@NonNull KeyCommand command) {
         ensureLoaded();
-        KeyStroke current = activeBindings.get(command);
-        KeyStroke def = KeyStroke.fromString(command.getDefaultKeySpec());
-        if (current == null && def == null) return false;
-        if (current == null || def == null) return true;
-        return !current.equals(def);
+        synchronized (activeBindings) {
+            return isCustomizedLocked(command);
+        }
     }
 
     /**
