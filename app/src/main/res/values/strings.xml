@@ -703,6 +703,14 @@
 
     <!--    Empty State: Editor Activity-->
     <string name="vcode_open_file_from_explorer">Open a file from the file explorer</string>
+    <string name="vcode_tour_editor_menu_title">Project Files</string>
+    <string name="vcode_tour_editor_menu_desc">Open the File Tree to browse, create, and organize your project files.</string>
+    <string name="vcode_tour_editor_overflow_title">More IDE Tools</string>
+    <string name="vcode_tour_editor_overflow_desc">Access the Linux Terminal, Find &amp; Replace, Formatter, Git, and Read-Only mode.</string>
+    <string name="vcode_tour_editor_symbols_title">Quick Symbol Bar</string>
+    <string name="vcode_tour_editor_symbols_desc">Insert brackets, quotes, tabs, and common code symbols without switching keyboards.</string>
+    <string name="vcode_tour_editor_run_title">Live Preview</string>
+    <string name="vcode_tour_editor_run_desc">Run and preview HTML, CSS, JavaScript, and Markdown files right inside VCode.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

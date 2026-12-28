@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.editor;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -63,6 +64,10 @@ import com.cocode.vcode.ide.ui.sheets.common.SelectionMode;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.common.ValidationRule;
+import com.cocode.focora.FocoraShape;
+import com.cocode.vcode.ide.ui.tour.TourCoordinator;
+import com.cocode.vcode.ide.ui.tour.TourKeys;
+import com.cocode.vcode.ide.ui.tour.TourStepSpec;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -71,6 +76,9 @@ import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.DiagnosticBar;
+import com.cocode.vcode.ide.views.QuickSymbolBar;
+
+import kotlin.Unit;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -125,6 +133,10 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean stage2Started = false;
     private boolean tabletPanePinned = false;
     private long lastKeybindingsMtime = -1L;
+    private TourCoordinator tourCoordinator;
+    private boolean editorCoreTourTriggered = false;
+    @Nullable
+    private Runnable pendingEditorTourRunnable = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -134,6 +146,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         setContentView(binding.getRoot());
 
         UiUtils.applySystemBarInsets(binding.drawerLayout, binding.mainContent, binding.drawerContainer);
+        tourCoordinator = new TourCoordinator(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
@@ -455,6 +468,14 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (tourCoordinator != null && tourCoordinator.isShowing()) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN) {
+                return true;
+            }
+            if (tourCoordinator.handleKeyEvent(event)) {
+                return true;
+            }
+        }
         if (keyDispatcher != null && keyDispatcher.dispatchKeyEvent(event)) return true;
         return super.dispatchKeyEvent(event);
     }
@@ -869,7 +890,111 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             reportFullyDrawnSafe();
             triggerStage2IfNeeded();
             binding.getRoot().post(() -> IdeAppGraph.getInstance().schedulePostFirstFrameWarmUp());
+            scheduleEditorCoreTour();
         });
+    }
+
+    private void scheduleEditorCoreTour() {
+        if (editorCoreTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (pendingEditorTourRunnable != null) {
+            binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
+        }
+        pendingEditorTourRunnable = () -> {
+            pendingEditorTourRunnable = null;
+            if (editorCoreTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (binding == null || binding.progressEditorLoading.getVisibility() == View.VISIBLE) {
+                return;
+            }
+            if (!tabletPanePinned && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                return;
+            }
+            CodeEditText activeEditor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+            if (activeEditor != null && activeEditor.isAnyFloatingPopupShowing()) {
+                return;
+            }
+
+            List<TourStepSpec> steps = new ArrayList<>(4);
+            if (binding.btnMenu.getVisibility() == View.VISIBLE) {
+                steps.add(TourStepSpec.forView(
+                        binding.btnMenu,
+                        getString(R.string.vcode_tour_editor_menu_title),
+                        getString(R.string.vcode_tour_editor_menu_desc),
+                        FocoraShape.CIRCLE
+                ));
+            }
+            steps.add(TourStepSpec.forView(
+                    binding.btnOverflow,
+                    getString(R.string.vcode_tour_editor_overflow_title),
+                    getString(R.string.vcode_tour_editor_overflow_desc),
+                    FocoraShape.CIRCLE
+            ));
+
+            QuickSymbolBar symbolBar = chromeViews != null ? chromeViews.getQuickSymbolBarIfInflated() : null;
+            if (symbolBar != null && symbolBar.getVisibility() == View.VISIBLE) {
+                steps.add(TourStepSpec.forView(
+                        symbolBar,
+                        getString(R.string.vcode_tour_editor_symbols_title),
+                        getString(R.string.vcode_tour_editor_symbols_desc),
+                        FocoraShape.ROUNDED_RECT,
+                        12f
+                ));
+            }
+
+            if (binding.btnRun.getVisibility() == View.VISIBLE) {
+                steps.add(TourStepSpec.forView(
+                        binding.btnRun,
+                        getString(R.string.vcode_tour_editor_run_title),
+                        getString(R.string.vcode_tour_editor_run_desc),
+                        FocoraShape.CIRCLE
+                ));
+            }
+
+            boolean started = tourCoordinator != null && tourCoordinator.tryStartTour(
+                    TourKeys.EDITOR_CORE,
+                    steps,
+                    true,
+                    false,
+                    externalSingleFileMode,
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.pauseCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    },
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.resumeCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    }
+            );
+            if (started) {
+                editorCoreTourTriggered = true;
+            }
+        };
+        binding.getRoot().postDelayed(pendingEditorTourRunnable, 250L);
+    }
+
+    public TourCoordinator getTourCoordinator() {
+        return tourCoordinator;
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (pendingEditorTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
+            pendingEditorTourRunnable = null;
+        }
+        if (tourCoordinator != null) {
+            tourCoordinator.dismissActiveTour();
+        }
     }
 
     private void reportFullyDrawnSafe() {
@@ -991,6 +1116,13 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     protected void onDestroy() {
+        if (pendingEditorTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
+            pendingEditorTourRunnable = null;
+        }
+        if (tourCoordinator != null) {
+            tourCoordinator.dismissActiveTour();
+        }
         if (viewerCoordinator != null) viewerCoordinator.dismissBreadcrumbDropdown();
         if (dialogRouter != null) dialogRouter.dispose();
         if (projectDirectory != null) IdeEventBus.getInstance().publish(new ProjectEvent.ProjectClosedEvent(projectDirectory));
