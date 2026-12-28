@@ -711,6 +711,12 @@
     <string name="vcode_tour_editor_symbols_desc">Insert brackets, quotes, tabs, and common code symbols without switching keyboards.</string>
     <string name="vcode_tour_editor_run_title">Live Preview</string>
     <string name="vcode_tour_editor_run_desc">Run and preview HTML, CSS, JavaScript, and Markdown files right inside VCode.</string>
+    <string name="vcode_tour_filetree_overflow_title">Tree Options</string>
+    <string name="vcode_tour_filetree_overflow_desc">Filter files, change sort order, toggle hidden files, or collapse all folders.</string>
+    <string name="vcode_tour_filetree_longpress_title">Multi-Select &amp; Git Actions</string>
+    <string name="vcode_tour_filetree_longpress_desc">Long-press any file or folder for multi-select, file tools, and per-file Git actions.</string>
+    <string name="vcode_tour_filetree_pin_title">Pin File Tree</string>
+    <string name="vcode_tour_filetree_pin_desc">Dock the file explorer side-by-side next to your code editor.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

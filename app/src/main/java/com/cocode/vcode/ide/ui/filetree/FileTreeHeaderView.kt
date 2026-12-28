@@ -51,6 +51,7 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
     private val normalContainer: LinearLayout
     private val titleView: TextView
     private val pinButton: ImageButton
+    private val overflowButton: ImageButton
     private val filterContainer: LinearLayout
     private val filterInput: EditText
     private val matchCountBadge: TextView
@@ -109,7 +110,7 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
         }
         titleRow.addView(pinButton)
 
-        val overflowBtn = createIconButton(
+        overflowButton = createIconButton(
             iconRes = EditorUiR.drawable.ic_ellipsis_vertical,
             contentDescRes = R.string.vcode_explorer_options,
             sizeDp = 40,
@@ -117,7 +118,7 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
         ).apply {
             setOnClickListener { onOverflowClick?.invoke(it) }
         }
-        titleRow.addView(overflowBtn)
+        titleRow.addView(overflowButton)
         normalContainer.addView(titleRow)
 
         // Collapsible quick-filter input bar
@@ -385,6 +386,10 @@ class FileTreeHeaderView(context: Context) : LinearLayout(context) {
     }
 
     fun isFilterVisible(): Boolean = filterVisible
+
+    fun getOverflowButtonView(): View = overflowButton
+
+    fun getPinButtonView(): View = pinButton
 
     fun getFilterQuery(): String = filterInput.text?.toString().orEmpty()
 

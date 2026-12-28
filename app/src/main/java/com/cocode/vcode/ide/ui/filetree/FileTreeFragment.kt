@@ -58,6 +58,8 @@ import com.cocode.vcode.ide.ui.packages.PackageManagerActivity
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet
 import com.cocode.vcode.ide.ui.sheets.git.FileHistoryDialogFragment
+import com.cocode.focora.FocoraShape
+import com.cocode.vcode.ide.ui.tour.TourStepSpec
 import com.cocode.vcode.ide.ui.util.UiUtils
 import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.utils.FileUtils
@@ -447,6 +449,84 @@ class FileTreeFragment : Fragment(), FileTreeAdapter.FileTreeListener {
             return true
         }
         return false
+    }
+
+    /**
+     * Builds the append-only step list for [com.cocode.vcode.ide.ui.tour.TourKeys.FILE_TREE].
+     * Returns an empty list while filtering or multi-select mode is active so active workflows
+     * are never interrupted.
+     */
+    fun buildTourSteps(context: Context): List<TourStepSpec> {
+        if (!::headerView.isInitialized || !::recyclerView.isInitialized || !::adapter.isInitialized) {
+            return emptyList()
+        }
+        if (headerView.isFilterVisible() || adapter.isSelectionMode()) {
+            return emptyList()
+        }
+        if (activeContextPopup != null) {
+            return emptyList()
+        }
+
+        val steps = ArrayList<TourStepSpec>(3)
+        val overflowView = headerView.getOverflowButtonView()
+        if (overflowView.visibility == View.VISIBLE) {
+            steps.add(
+                TourStepSpec.forView(
+                    view = overflowView,
+                    title = context.getString(R.string.vcode_tour_filetree_overflow_title),
+                    description = context.getString(R.string.vcode_tour_filetree_overflow_desc),
+                    shape = FocoraShape.CIRCLE
+                )
+            )
+        }
+
+        val firstRowView = findFirstVisibleTreeRowView()
+        if (firstRowView != null) {
+            steps.add(
+                TourStepSpec.forView(
+                    view = firstRowView,
+                    title = context.getString(R.string.vcode_tour_filetree_longpress_title),
+                    description = context.getString(R.string.vcode_tour_filetree_longpress_desc),
+                    shape = FocoraShape.ROUNDED_RECT,
+                    cornerRadiusDp = 10f
+                )
+            )
+        }
+
+        val pinView = headerView.getPinButtonView()
+        if (pinView.visibility == View.VISIBLE) {
+            steps.add(
+                TourStepSpec.forView(
+                    view = pinView,
+                    title = context.getString(R.string.vcode_tour_filetree_pin_title),
+                    description = context.getString(R.string.vcode_tour_filetree_pin_desc),
+                    shape = FocoraShape.CIRCLE
+                )
+            )
+        }
+        return steps
+    }
+
+    private fun findFirstVisibleTreeRowView(): View? {
+        if (recyclerView.visibility != View.VISIBLE || adapter.itemCount <= 0) {
+            return null
+        }
+        val lm = recyclerView.layoutManager as? LinearLayoutManager ?: return null
+        var pos = lm.findFirstCompletelyVisibleItemPosition()
+        if (pos == RecyclerView.NO_POSITION) {
+            pos = lm.findFirstVisibleItemPosition()
+        }
+        if (pos == RecyclerView.NO_POSITION) {
+            return null
+        }
+        val itemView = recyclerView.findViewHolderForAdapterPosition(pos)?.itemView ?: return null
+        if (!itemView.isAttachedToWindow || itemView.visibility != View.VISIBLE) {
+            return null
+        }
+        if (itemView.width <= 0 || itemView.height <= 0) {
+            return null
+        }
+        return itemView
     }
 
     fun syncTabletPinState(eligible: Boolean, pinned: Boolean) {

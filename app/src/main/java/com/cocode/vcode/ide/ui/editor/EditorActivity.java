@@ -137,6 +137,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean editorCoreTourTriggered = false;
     @Nullable
     private Runnable pendingEditorTourRunnable = null;
+    private boolean fileTreeTourTriggered = false;
+    @Nullable
+    private Runnable pendingFileTreeTourRunnable = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -409,10 +412,16 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             @Override public void onDrawerOpened(@NonNull View drawerView) {
                 viewerCoordinator.saveCurrentEditorState();
                 triggerStage2IfNeeded();
+                if (drawerView.getId() == binding.drawerContainer.getId()) {
+                    scheduleFileTreeTour();
+                }
             }
 
             @Override
             public void onDrawerClosed(@NonNull View drawerView) {
+                if (drawerView.getId() == binding.drawerContainer.getId()) {
+                    cancelPendingFileTreeTour();
+                }
                 Fragment fragment = getSupportFragmentManager().findFragmentById(binding.drawerContainer.getId());
                 if (fragment instanceof FileTreeFragment) ((FileTreeFragment) fragment).clearClipboardState();
                 if (pendingDrawerAction != null) {
@@ -971,6 +980,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                         if (editor != null) {
                             editor.resumeCursorSession();
                         }
+                        if (tabletPanePinned) {
+                            scheduleFileTreeTour();
+                        }
                         return Unit.INSTANCE;
                     }
             );
@@ -981,6 +993,65 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         binding.getRoot().postDelayed(pendingEditorTourRunnable, 250L);
     }
 
+    private void scheduleFileTreeTour() {
+        if (fileTreeTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+            return;
+        }
+        cancelPendingFileTreeTour();
+        pendingFileTreeTourRunnable = () -> {
+            pendingFileTreeTourRunnable = null;
+            if (fileTreeTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (!tabletPanePinned && !binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                return;
+            }
+            if (tourCoordinator == null || tourCoordinator.isShowing()) {
+                return;
+            }
+            FileTreeFragment treeFragment = findFileTreeFragment();
+            if (treeFragment == null || !treeFragment.isAdded() || !treeFragment.isResumed()) {
+                return;
+            }
+            List<TourStepSpec> steps = treeFragment.buildTourSteps(EditorActivity.this);
+            if (steps.isEmpty()) {
+                return;
+            }
+            boolean started = tourCoordinator.tryStartTour(
+                    TourKeys.FILE_TREE,
+                    steps,
+                    true,
+                    false,
+                    externalSingleFileMode,
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.pauseCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    },
+                    () -> {
+                        CodeEditText editor = viewerCoordinator != null ? viewerCoordinator.getActiveCodeEditor() : null;
+                        if (editor != null) {
+                            editor.resumeCursorSession();
+                        }
+                        return Unit.INSTANCE;
+                    }
+            );
+            if (started) {
+                fileTreeTourTriggered = true;
+            }
+        };
+        binding.getRoot().postDelayed(pendingFileTreeTourRunnable, 220L);
+    }
+
+    private void cancelPendingFileTreeTour() {
+        if (pendingFileTreeTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingFileTreeTourRunnable);
+            pendingFileTreeTourRunnable = null;
+        }
+    }
+
     public TourCoordinator getTourCoordinator() {
         return tourCoordinator;
     }
@@ -988,6 +1059,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        cancelPendingFileTreeTour();
         if (pendingEditorTourRunnable != null && binding != null) {
             binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
             pendingEditorTourRunnable = null;
@@ -1116,6 +1188,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     protected void onDestroy() {
+        cancelPendingFileTreeTour();
         if (pendingEditorTourRunnable != null && binding != null) {
             binding.getRoot().removeCallbacks(pendingEditorTourRunnable);
             pendingEditorTourRunnable = null;
