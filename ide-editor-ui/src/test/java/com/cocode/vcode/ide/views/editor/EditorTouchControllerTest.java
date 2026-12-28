@@ -42,8 +42,14 @@ public class EditorTouchControllerTest {
         assertEquals(new ContentPosition(0, 6), state.getSelectionAnchor());
         assertEquals(new ContentPosition(0, 13), state.getCursor());
 
-        // Cursor adjacent to punctuation without trailing whitespace must not bridge into the word.
-        assertFalse(controller.selectWordAt(new ContentPosition(0, 19)));
+        // Col 19 sits at the end of identifier "foo" (col 16..19); identifier wins over punctuation.
+        assertTrue(controller.selectWordAt(new ContentPosition(0, 19)));
+        assertEquals(new ContentPosition(0, 16), state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 19), state.getCursor());
+        // Interior of punctuation run "();" selects the punctuation token itself.
+        assertTrue(controller.selectWordAt(new ContentPosition(0, 20)));
+        assertEquals(new ContentPosition(0, 19), state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 22), state.getCursor());
     }
 
     @Test
@@ -70,7 +76,9 @@ public class EditorTouchControllerTest {
         assertTrue(host.dragStarted);
 
         assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, 0f, 2f, 0)));
-        assertEquals(new ContentPosition(0, 0), state.getSelectionAnchor());
+        // Fixed opposite endpoint (8) stays pinned in selectionAnchor while moving cursor travels to 0.
+        assertEquals(new ContentPosition(0, 8), state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 0), state.getCursor());
 
         assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, 0f, 2f, 0)));
         assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());

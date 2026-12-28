@@ -79,6 +79,8 @@ public final class EditorRenderer {
     private int conflictIncomingHeaderTint;
 
     private final Path staticWavePath = new Path();
+    private final Path teardropPath = new Path();
+    private final RectF teardropCircleRect = new RectF();
     private final RectF snippetHighlightRect = new RectF();
     private final RectF foldPillRect = new RectF();
     private final Paint.FontMetricsInt foldPillFm = new Paint.FontMetricsInt();
@@ -443,12 +445,14 @@ public final class EditorRenderer {
         drawDiagnostics(canvas, firstLine, lastLine, paddingLeft, paddingTop);
         drawGenericDecorations(canvas, firstLine, lastLine, paddingLeft, paddingTop);
 
-        // 8. Selection handles
+        // 8. Selection handles or insertion teardrop
         if (selectionAnchor != null) {
             drawSelectionHandle(canvas, ContentPosition.min(cursor, selectionAnchor),
                     paddingLeft, paddingTop, true, handleRadiusPx);
             drawSelectionHandle(canvas, ContentPosition.max(cursor, selectionAnchor),
                     paddingLeft, paddingTop, false, handleRadiusPx);
+        } else if (isFocused && !state.getConfig().readOnly && state.isInsertionHandleVisible()) {
+            drawInsertionHandle(canvas, cursor, paddingLeft, paddingTop, handleRadiusPx);
         }
     }
 
@@ -1069,12 +1073,47 @@ public final class EditorRenderer {
                                      float paddingLeft, float paddingTop,
                                      boolean isStart, float handleRadiusPx) {
         float cx = paddingLeft + layout.getCursorX(pos.line, pos.column);
+        if (cx < paddingLeft) return;
         int vRow = layout.absoluteVisualRow(pos.line, pos.column);
         float cy = paddingTop + vRow * lineHeightPx;
-        float handleY = isStart ? cy : cy + lineHeightPx;
+        float bottomY = cy + lineHeightPx;
 
-        canvas.drawLine(cx, cy, cx, cy + lineHeightPx, cursorPaint);
-        canvas.drawCircle(cx, handleY, handleRadiusPx, handlePaint);
+        canvas.drawLine(cx, cy, cx, bottomY, cursorPaint);
+        float r = Math.max(4f * density, handleRadiusPx * 1.6f);
+        // Tilt start handle bottom-left and end handle bottom-right to prevent overlap on 1-char selections.
+        float angleDeg = isStart ? 45f : -45f;
+        drawTeardrop(canvas, cx, bottomY, r, angleDeg);
+    }
+
+    private void drawInsertionHandle(Canvas canvas, ContentPosition pos,
+                                     float paddingLeft, float paddingTop,
+                                     float handleRadiusPx) {
+        float cx = paddingLeft + layout.getCursorX(pos.line, pos.column);
+        if (cx < paddingLeft) return;
+        int vRow = layout.absoluteVisualRow(pos.line, pos.column);
+        float bottomY = paddingTop + (vRow + 1) * lineHeightPx;
+        float r = Math.max(4f * density, handleRadiusPx * 1.6f);
+        drawTeardrop(canvas, cx, bottomY, r, 0f);
+    }
+
+    private void drawTeardrop(Canvas canvas, float tipX, float tipY, float radius, float rotationDeg) {
+        teardropPath.reset();
+        float centerY = tipY + radius;
+        teardropPath.moveTo(tipX, tipY);
+        teardropPath.lineTo(tipX - radius, centerY);
+        teardropCircleRect.set(tipX - radius, centerY - radius, tipX + radius, centerY + radius);
+        teardropPath.arcTo(teardropCircleRect, 180f, -180f, false);
+        teardropPath.lineTo(tipX, tipY);
+        teardropPath.close();
+
+        if (rotationDeg != 0f) {
+            canvas.save();
+            canvas.rotate(rotationDeg, tipX, tipY);
+            canvas.drawPath(teardropPath, handlePaint);
+            canvas.restore();
+        } else {
+            canvas.drawPath(teardropPath, handlePaint);
+        }
     }
 
     private Shader createGradientShader(@NonNull GradientPreview grad, float cx, float cy, float radius) {

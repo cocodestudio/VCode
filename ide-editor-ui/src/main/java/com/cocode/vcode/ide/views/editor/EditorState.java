@@ -97,6 +97,7 @@ public final class EditorState {
     private ContentPosition selectionAnchor = null;
     private boolean cursorVisible = true;
     private float preferredVisualX = -1f;
+    private boolean insertionHandleVisible = false;
 
     @Nullable
     private SnippetSession activeSnippetSession = null;
@@ -188,6 +189,14 @@ public final class EditorState {
 
     public void clearPreferredVisualX() {
         this.preferredVisualX = -1f;
+    }
+
+    public boolean isInsertionHandleVisible() {
+        return insertionHandleVisible;
+    }
+
+    public void setInsertionHandleVisible(boolean insertionHandleVisible) {
+        this.insertionHandleVisible = insertionHandleVisible;
     }
 
     @Nullable

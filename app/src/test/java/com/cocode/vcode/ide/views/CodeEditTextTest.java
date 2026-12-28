@@ -230,21 +230,22 @@ public class CodeEditTextTest {
     public void testSelectWordAtDoesNotSelectDistantWordsOnPunctuation() {
         editor.setText("body {\n  margin: 0;\n}");
         // "  margin: 0;" -> col 10 is '0', col 11 is ';', col 12 is after ';'
-        assertFalse("Holding after ';' should not select '0'",
+        assertTrue("Selecting after ';' selects the punctuation token",
                 editor.selectWordAt(new ContentPosition(1, 12)));
-        assertFalse("Holding on ';' should not select '0'",
-                editor.selectWordAt(new ContentPosition(1, 11)));
-        assertFalse("Holding on '{' should not select word",
+        assertEquals(";", editor.getSelectedText());
+        assertTrue("Selecting on '{' selects the brace token",
                 editor.selectWordAt(new ContentPosition(0, 5)));
+        assertEquals("{", editor.getSelectedText());
     }
 
     @Test
     public void testSelectWordAtBetweenTagsDoesNotSelectTag() {
         editor.setText("<div></div>");
-        // "<div></div>" -> '<'(0), 'd'(1), 'i'(2), 'v'(3), '>'(4), '<'(5), '/'(6), 'd'(7), 'i'(8), 'v'(9), '>'(10)
-        // Position 5 is between '>' and '<'
-        assertFalse("Holding between tags should not select closing div",
+        // "<div></div>" -> '<'(0), 'd'(1), 'i'(2), 'v'(3), '>'(4), '<'(5), '/'(6), 'd'(7)
+        // Position 5 is between '>' and '<' — selects the punctuation run "></" rather than "div".
+        assertTrue("Selecting between tags selects the punctuation run",
                 editor.selectWordAt(new ContentPosition(0, 5)));
+        assertEquals("></", editor.getSelectedText());
     }
 
     @Test

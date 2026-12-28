@@ -331,6 +331,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
             invalidate();
         } else {
             if (inputController != null) inputController.clearPendingDeadAccent();
+            if (touchController != null) touchController.cancelActiveInteractions();
             flushActiveComposingToUndo(false);
             mainHandler.removeCallbacks(blinkRunnable);
             cursorVisible = false;
@@ -395,7 +396,12 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         visualLayoutEngine.rebuildVisualLayout();
-        if (h != oldh) { post(this::ensureCursorVisible); if (h > 0) highlightController.scheduleHighlight(); }
+        if (oldh > 0 && h < oldh && isFocused()) {
+            post(this::ensureCursorVisible);
+        }
+        if (h != oldh && h > 0) {
+            highlightController.scheduleHighlight();
+        }
         if ((state.getConfig().wordWrap && w != oldw) || h != oldh) repositionVisiblePopups();
     }
     @Override public boolean onCheckIsTextEditor() { return !state.getConfig().readOnly; }
@@ -412,11 +418,16 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         outAttrs.initialSelEnd = getSelectionEnd();
         return new CodeInputConnection(this, inputController);
     }
-    @Override public boolean onKeyDown(int keyCode, KeyEvent event) { syncCursorToState(); return inputController.onKeyDown(keyCode, event); }
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (touchController != null) touchController.hideInsertionHandle();
+        syncCursorToState();
+        return inputController.onKeyDown(keyCode, event);
+    }
     @Override public boolean onKeyMultiple(int keyCode, int repeatCount, KeyEvent event) {
         if (!state.getConfig().readOnly && keyCode == KeyEvent.KEYCODE_UNKNOWN && event != null) {
             String chars = event.getCharacters();
             if (chars != null && !chars.isEmpty()) {
+                if (touchController != null) touchController.hideInsertionHandle();
                 hostAdapter.insertTypedText(chars);
                 return true;
             }
@@ -426,6 +437,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     @Override public boolean onKeyPreIme(int keyCode, KeyEvent event) { return inputController.onKeyPreIme(keyCode, event); }
     @Override public void invalidate() { if (inputController == null || !inputController.deferInvalidateIfInBatch()) super.invalidate(); }
     @Override protected void onDetachedFromWindow() {
+        if (touchController != null) touchController.cancelActiveInteractions();
         inputController.forceUnwindImeBatchEdit();
         flushActiveComposingToUndo(false);
         super.onDetachedFromWindow();
@@ -496,6 +508,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
      * Pauses cursor blinking and commits any active composition without restarting the IME.
      */
     public void pauseCursorSession() {
+        if (touchController != null) touchController.cancelActiveInteractions();
         mainHandler.removeCallbacks(blinkRunnable);
         flushActiveComposingToUndo(false);
         cursorVisible = false;
@@ -532,6 +545,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         setFocusableInTouchMode(true);
         if (readOnly) {
             if (inputController != null) inputController.clearPendingDeadAccent();
+            if (touchController != null) touchController.cancelActiveInteractions();
             flushActiveComposingToUndo(false);
             mainHandler.removeCallbacks(blinkRunnable);
             cursorVisible = false;
@@ -625,6 +639,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     }
     @Override public void dispatchContentChanged() {
         if (isApplyingHighlight || isUndoRedoActive || isSettingText || isProgrammaticChange) return;
+        if (touchController != null) touchController.hideInsertionHandle();
         if (inputController != null && inputController.deferContentChangedIfInBatch()) return;
         for (OnContentChangeListener listener : contentChangeListeners) listener.onContentChanged();
     }

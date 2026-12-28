@@ -1,29 +1,44 @@
 package com.cocode.vcode.ide.views.editor;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.Magnifier;
 import android.widget.OverScroller;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.view.GestureDetectorCompat;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.editor.text.TextBoundaries;
 
 /**
- * Owns touch, scroll, fling physics, selection drag handles, double-tap/long-press word selection,
- * and tap-to-caret placement on top of {@link EditorState} and {@link VisualLayoutEngine}.
+ * Owns touch, scroll, fling physics, selection and insertion teardrop handles, edge auto-scroll,
+ * Android {@link Magnifier}, double-tap token/word selection, triple-tap line selection, and
+ * left-edge drawer swipe interoperability.
  */
 public final class EditorTouchController {
 
     public static final int HANDLE_DRAG_NONE = 0;
     public static final int HANDLE_DRAG_START = 1;
     public static final int HANDLE_DRAG_END = 2;
+    public static final int HANDLE_DRAG_INSERTION = 3;
+
+    private static final long INSERTION_HANDLE_HIDE_DELAY_MS = 3_500L;
+    private static final long AUTO_SCROLL_INTERVAL_MS = 16L;
 
     /**
-     * View-level callbacks needed by {@link EditorTouchController} without importing {@link android.view.View}.
+     * View-level callbacks needed by {@link EditorTouchController} without importing {@link View}
+     * into controller unit tests unnecessarily.
      */
     public interface Host {
         int getViewWidth();
@@ -52,6 +67,11 @@ public final class EditorTouchController {
         void onEmptyLongPress(@NonNull ContentPosition pressed);
         void onDoubleTapWordSelected();
         default boolean handleFoldPillTap(float viewX, float viewY) { return false; }
+        default void notifySelectionChanged() {}
+        default void onSelectionChangedExplicit(boolean hasSelection) {}
+        @Nullable default View getMagnifierHostView() { return null; }
+        default void postDelayedUi(@NonNull Runnable r, long delayMs) { r.run(); }
+        default void removeUiCallback(@NonNull Runnable r) {}
     }
 
     private final EditorState state;
@@ -59,10 +79,68 @@ public final class EditorTouchController {
     private final Host host;
     private final OverScroller overScroller;
     private final GestureDetectorCompat gestureDetector;
+    private final Handler fallbackHandler = new Handler(Looper.getMainLooper());
+    private final int doubleTapTimeoutMs;
+    private final int doubleTapSlopPx;
 
+    private float density = 1f;
     private float handleRadiusPx = 10f;
-    private float handleThresholdPx = 40f;
+    private float handleThresholdPx = 24f;
+    private float edgeZonePx = 36f;
+    private float drawerEdgeZonePx = 24f;
     private int activeDragHandle = HANDLE_DRAG_NONE;
+    @Nullable
+    private ContentPosition fixedDragAnchor = null;
+    private float dragTouchOffsetY = 0f;
+    private float lastDragX = 0f;
+    private float lastDragY = 0f;
+    private boolean autoScrollActive = false;
+    private boolean insertionHideScheduled = false;
+
+    private int consecutiveTapCount = 0;
+    private long lastTapUpTimeMs = 0L;
+    private float lastTapX = 0f;
+    private float lastTapY = 0f;
+
+    @Nullable
+    private Magnifier magnifier = null;
+    private boolean magnifierShowing = false;
+
+    private final Runnable hideInsertionHandleRunnable = new Runnable() {
+        @Override
+        public void run() {
+            insertionHideScheduled = false;
+            if (activeDragHandle != HANDLE_DRAG_INSERTION && state.isInsertionHandleVisible()) {
+                state.setInsertionHandleVisible(false);
+                host.invalidateView();
+            }
+        }
+    };
+
+    private final Runnable autoScrollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (activeDragHandle == HANDLE_DRAG_NONE) {
+                autoScrollActive = false;
+                return;
+            }
+            int dx = computeEdgeScrollDelta(lastDragX, host.getPaddingLeftPx(),
+                    host.getViewWidth() - host.getPaddingRightPx(), !state.getConfig().wordWrap);
+            int dy = computeEdgeScrollDelta(lastDragY, host.getPaddingTopPx(),
+                    host.getViewHeight() - host.getPaddingBottomPx(), true);
+            if (dx == 0 && dy == 0) {
+                autoScrollActive = false;
+                return;
+            }
+            int oldX = host.getScrollXPx();
+            int oldY = host.getScrollYPx();
+            host.scrollByDelta(dx, dy);
+            if (host.getScrollXPx() != oldX || host.getScrollYPx() != oldY) {
+                updateHandleDrag(lastDragX, lastDragY);
+            }
+            fallbackHandler.postDelayed(this, AUTO_SCROLL_INTERVAL_MS);
+        }
+    };
 
     public EditorTouchController(@NonNull Context context,
                                  @NonNull EditorState state,
@@ -74,11 +152,17 @@ public final class EditorTouchController {
         this.overScroller = new OverScroller(context);
         this.gestureDetector = new GestureDetectorCompat(context, new GestureListener());
         this.gestureDetector.setIsLongpressEnabled(true);
+        ViewConfiguration vc = ViewConfiguration.get(context);
+        this.doubleTapTimeoutMs = ViewConfiguration.getDoubleTapTimeout();
+        this.doubleTapSlopPx = vc != null ? vc.getScaledDoubleTapSlop() : 40;
     }
 
     public void updateHandleMetrics(float density) {
-        this.handleRadiusPx = 5f * density;
-        this.handleThresholdPx = 20f * density;
+        this.density = Math.max(1f, density);
+        this.handleRadiusPx = 5f * this.density;
+        this.handleThresholdPx = 24f * this.density;
+        this.edgeZonePx = 36f * this.density;
+        this.drawerEdgeZonePx = 24f * this.density;
     }
 
     public float getHandleRadiusPx() {
@@ -89,67 +173,155 @@ public final class EditorTouchController {
         return activeDragHandle;
     }
 
-    public int hitTestHandle(float touchX, float touchY) {
-        ContentPosition selectionAnchor = state.getSelectionAnchor();
-        if (selectionAnchor == null) {
-            return HANDLE_DRAG_NONE;
-        }
-        ContentPosition cursor = state.getCursor();
-        float threshold = handleThresholdPx;
+    @VisibleForTesting
+    public boolean isAutoScrollActive() {
+        return autoScrollActive;
+    }
 
-        ContentPosition startPos = ContentPosition.min(cursor, selectionAnchor);
-        ContentPosition endPos = ContentPosition.max(cursor, selectionAnchor);
+    @VisibleForTesting
+    public boolean isMagnifierShowing() {
+        return magnifierShowing;
+    }
+
+    public void hideInsertionHandle() {
+        cancelInsertionHandleHide();
+        if (state.isInsertionHandleVisible()) {
+            state.setInsertionHandleVisible(false);
+            host.invalidateView();
+        }
+    }
+
+    private void showInsertionHandle() {
+        if (state.getConfig().readOnly || state.getSelectionAnchor() != null) {
+            hideInsertionHandle();
+            return;
+        }
+        state.setInsertionHandleVisible(true);
+        scheduleInsertionHandleHide();
+        host.invalidateView();
+    }
+
+    private void scheduleInsertionHandleHide() {
+        cancelInsertionHandleHide();
+        insertionHideScheduled = true;
+        fallbackHandler.postDelayed(hideInsertionHandleRunnable, INSERTION_HANDLE_HIDE_DELAY_MS);
+    }
+
+    private void cancelInsertionHandleHide() {
+        if (insertionHideScheduled) {
+            fallbackHandler.removeCallbacks(hideInsertionHandleRunnable);
+            insertionHideScheduled = false;
+        }
+    }
+
+    private void stopAutoScroll() {
+        autoScrollActive = false;
+        fallbackHandler.removeCallbacks(autoScrollRunnable);
+    }
+
+    /**
+     * Stops active handle dragging, edge auto-scrolling, insertion handle timers, and dismisses
+     * any active {@link Magnifier}.
+     */
+    public void cancelActiveInteractions() {
+        activeDragHandle = HANDLE_DRAG_NONE;
+        fixedDragAnchor = null;
+        stopAutoScroll();
+        dismissMagnifier();
+        hideInsertionHandle();
+    }
+
+    public int hitTestHandle(float touchX, float touchY) {
         int lineHeightPx = layout.getLineHeightPx();
         boolean wordWrap = state.getConfig().wordWrap;
-
-        float startX = host.getPaddingLeftPx() + layout.getCursorX(startPos.line, startPos.column);
-        float startY = host.getPaddingTopPx() + layout.absoluteVisualRow(startPos.line, startPos.column) * lineHeightPx;
-
-        float endX = host.getPaddingLeftPx() + layout.getCursorX(endPos.line, endPos.column);
-        float endY = host.getPaddingTopPx() + (layout.absoluteVisualRow(endPos.line, endPos.column) + 1) * lineHeightPx;
-
         float testX = touchX + (wordWrap ? 0 : host.getScrollXPx());
         float testY = touchY + host.getScrollYPx();
+        float threshold = handleThresholdPx;
 
-        if (Math.abs(testX - startX) < threshold && Math.abs(testY - startY) < threshold) {
-            return HANDLE_DRAG_START;
+        ContentPosition selectionAnchor = state.getSelectionAnchor();
+        if (selectionAnchor != null) {
+            ContentPosition cursor = state.getCursor();
+            ContentPosition startPos = ContentPosition.min(cursor, selectionAnchor);
+            ContentPosition endPos = ContentPosition.max(cursor, selectionAnchor);
+            float bodyOffset = Math.max(4f * density, handleRadiusPx * 1.6f);
+
+            float startTipX = host.getPaddingLeftPx() + layout.getCursorX(startPos.line, startPos.column);
+            float startBottomY = host.getPaddingTopPx() + (layout.absoluteVisualRow(startPos.line, startPos.column) + 1) * lineHeightPx;
+            float startCenterX = startTipX - bodyOffset * 0.7f;
+            float startCenterY = startBottomY + bodyOffset * 0.7f;
+            float startTopY = host.getPaddingTopPx() + layout.absoluteVisualRow(startPos.line, startPos.column) * lineHeightPx;
+
+            float endTipX = host.getPaddingLeftPx() + layout.getCursorX(endPos.line, endPos.column);
+            float endBottomY = host.getPaddingTopPx() + (layout.absoluteVisualRow(endPos.line, endPos.column) + 1) * lineHeightPx;
+            float endCenterX = endTipX + bodyOffset * 0.7f;
+            float endCenterY = endBottomY + bodyOffset * 0.7f;
+
+            boolean hitStart = Math.abs(testX - startCenterX) < threshold && Math.abs(testY - startCenterY) < threshold
+                    || (Math.abs(testX - startTipX) < threshold && Math.abs(testY - startTopY) < threshold);
+            boolean hitEnd = Math.abs(testX - endCenterX) < threshold && Math.abs(testY - endCenterY) < threshold
+                    || (Math.abs(testX - endTipX) < threshold && Math.abs(testY - endBottomY) < threshold);
+            if (hitStart && hitEnd) {
+                float dStart = distSq(testX, testY, startCenterX, startCenterY);
+                float dEnd = distSq(testX, testY, endCenterX, endCenterY);
+                return dStart <= dEnd ? HANDLE_DRAG_START : HANDLE_DRAG_END;
+            }
+            if (hitStart) return HANDLE_DRAG_START;
+            if (hitEnd) return HANDLE_DRAG_END;
+            return HANDLE_DRAG_NONE;
         }
-        if (Math.abs(testX - endX) < threshold && Math.abs(testY - endY) < threshold) {
-            return HANDLE_DRAG_END;
+
+        if (state.isInsertionHandleVisible() && !state.getConfig().readOnly) {
+            ContentPosition cursor = state.getCursor();
+            float cx = host.getPaddingLeftPx() + layout.getCursorX(cursor.line, cursor.column);
+            float bottomY = host.getPaddingTopPx() + (layout.absoluteVisualRow(cursor.line, cursor.column) + 1) * lineHeightPx;
+            float bodyOffset = Math.max(4f * density, handleRadiusPx * 1.6f);
+            float centerY = bottomY + bodyOffset;
+            if (Math.abs(testX - cx) < threshold && Math.abs(testY - centerY) < threshold) {
+                return HANDLE_DRAG_INSERTION;
+            }
         }
         return HANDLE_DRAG_NONE;
     }
 
     public boolean onTouchEvent(@NonNull MotionEvent event) {
-        int action = event.getAction();
+        int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            if (state.getSelectionAnchor() != null) {
-                int hitHandle = hitTestHandle(event.getX(), event.getY());
-                if (hitHandle != HANDLE_DRAG_NONE) {
-                    host.flushActiveComposingToUndo();
-                    activeDragHandle = hitHandle;
-                    host.onSelectionHandleDragStarted();
-                    return true;
-                }
+            int hitHandle = hitTestHandle(event.getX(), event.getY());
+            if (hitHandle != HANDLE_DRAG_NONE) {
+                host.flushActiveComposingToUndo();
+                activeDragHandle = hitHandle;
+                lastDragX = event.getX();
+                lastDragY = event.getY();
+                overScroller.abortAnimation();
+                host.requestDisallowParentIntercept(true);
+                prepareHandleDrag(hitHandle, event.getY());
+                host.onSelectionHandleDragStarted();
+                return true;
             }
             activeDragHandle = HANDLE_DRAG_NONE;
+            fixedDragAnchor = null;
             host.requestViewFocus();
             overScroller.abortAnimation();
-            host.requestDisallowParentIntercept(true);
+            boolean inDrawerEdge = event.getX() <= drawerEdgeZonePx && host.getScrollXPx() == 0;
+            host.requestDisallowParentIntercept(!inDrawerEdge);
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (activeDragHandle != HANDLE_DRAG_NONE) {
-                ContentPosition dragPos = layout.touchToPosition(event.getX(), event.getY());
-                if (activeDragHandle == HANDLE_DRAG_START) {
-                    host.setSelectionAnchor(dragPos);
-                } else {
-                    host.setCursor(dragPos);
-                }
-                host.invalidateView();
+                lastDragX = event.getX();
+                lastDragY = event.getY();
+                updateHandleDrag(lastDragX, lastDragY);
+                maybeUpdateEdgeAutoScroll(lastDragX, lastDragY);
                 return true;
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             if (activeDragHandle != HANDLE_DRAG_NONE) {
+                int finishedHandle = activeDragHandle;
                 activeDragHandle = HANDLE_DRAG_NONE;
+                fixedDragAnchor = null;
+                stopAutoScroll();
+                dismissMagnifier();
+                if (finishedHandle == HANDLE_DRAG_INSERTION) {
+                    scheduleInsertionHandleHide();
+                }
                 host.onSelectionHandleDragEnded();
                 return true;
             }
@@ -157,6 +329,151 @@ public final class EditorTouchController {
         }
         gestureDetector.onTouchEvent(event);
         return true;
+    }
+
+    private void prepareHandleDrag(int hitHandle, float touchY) {
+        int lineHeightPx = layout.getLineHeightPx();
+        if (hitHandle == HANDLE_DRAG_INSERTION) {
+            cancelInsertionHandleHide();
+            ContentPosition cursor = state.getCursor();
+            float anchorCenterY = host.getPaddingTopPx()
+                    + (layout.absoluteVisualRow(cursor.line, cursor.column) + 0.5f) * lineHeightPx
+                    - host.getScrollYPx();
+            dragTouchOffsetY = anchorCenterY - touchY;
+            fixedDragAnchor = null;
+            updateMagnifierForPosition(cursor);
+            return;
+        }
+
+        ContentPosition anchor = state.getSelectionAnchor();
+        ContentPosition cursor = state.getCursor();
+        if (anchor == null) {
+            anchor = cursor;
+        }
+        ContentPosition minPos = ContentPosition.min(anchor, cursor);
+        ContentPosition maxPos = ContentPosition.max(anchor, cursor);
+        // Pin the opposite endpoint so dragging a backwards selection never jumps across the range.
+        fixedDragAnchor = (hitHandle == HANDLE_DRAG_START) ? maxPos : minPos;
+        ContentPosition movingPos = (hitHandle == HANDLE_DRAG_START) ? minPos : maxPos;
+        float movingCenterY = host.getPaddingTopPx()
+                + (layout.absoluteVisualRow(movingPos.line, movingPos.column) + 0.5f) * lineHeightPx
+                - host.getScrollYPx();
+        dragTouchOffsetY = movingCenterY - touchY;
+        updateMagnifierForPosition(movingPos);
+    }
+
+    private void updateHandleDrag(float touchX, float touchY) {
+        float adjustedY = touchY + dragTouchOffsetY;
+        ContentPosition rawPos = layout.touchToPosition(touchX, adjustedY);
+        String lineText = state.getContent().getLineCopy(rawPos.line);
+        int snappedCol = TextBoundaries.snapBoundary(lineText, rawPos.column, false);
+        ContentPosition dragPos = new ContentPosition(rawPos.line, snappedCol);
+
+        state.clearPreferredVisualX();
+        if (activeDragHandle == HANDLE_DRAG_INSERTION) {
+            host.setCursor(dragPos);
+            host.setSelectionAnchor(null);
+            updateMagnifierForPosition(dragPos);
+            host.invalidateView();
+            host.notifySelectionChanged();
+            return;
+        }
+
+        ContentPosition pinned = fixedDragAnchor != null ? fixedDragAnchor : state.getCursor();
+        host.setSelectionAnchor(pinned);
+        host.setCursor(dragPos);
+        int cmp = dragPos.line != pinned.line
+                ? Integer.compare(dragPos.line, pinned.line)
+                : Integer.compare(dragPos.column, pinned.column);
+        if (cmp < 0) {
+            activeDragHandle = HANDLE_DRAG_START;
+        } else if (cmp > 0) {
+            activeDragHandle = HANDLE_DRAG_END;
+        }
+        updateMagnifierForPosition(dragPos);
+        host.invalidateView();
+        host.notifySelectionChanged();
+    }
+
+    private void maybeUpdateEdgeAutoScroll(float touchX, float touchY) {
+        int dx = computeEdgeScrollDelta(touchX, host.getPaddingLeftPx(),
+                host.getViewWidth() - host.getPaddingRightPx(), !state.getConfig().wordWrap);
+        int dy = computeEdgeScrollDelta(touchY, host.getPaddingTopPx(),
+                host.getViewHeight() - host.getPaddingBottomPx(), true);
+        if (dx != 0 || dy != 0) {
+            if (!autoScrollActive) {
+                autoScrollActive = true;
+                fallbackHandler.postDelayed(autoScrollRunnable, AUTO_SCROLL_INTERVAL_MS);
+            }
+        } else {
+            stopAutoScroll();
+        }
+    }
+
+    private int computeEdgeScrollDelta(float coord, int minBound, int maxBound, boolean enabled) {
+        if (!enabled || maxBound <= minBound) {
+            return 0;
+        }
+        float zone = Math.min(edgeZonePx, (maxBound - minBound) * 0.25f);
+        if (zone <= 0f) {
+            return 0;
+        }
+        float minSpeed = 2f * density;
+        float maxSpeed = 12f * density;
+        if (coord < minBound + zone) {
+            float ratio = Math.max(0f, Math.min(1f, (minBound + zone - coord) / zone));
+            return -Math.round(minSpeed + (maxSpeed - minSpeed) * ratio);
+        }
+        if (coord > maxBound - zone) {
+            float ratio = Math.max(0f, Math.min(1f, (coord - (maxBound - zone)) / zone));
+            return Math.round(minSpeed + (maxSpeed - minSpeed) * ratio);
+        }
+        return 0;
+    }
+
+    private void updateMagnifierForPosition(@NonNull ContentPosition pos) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return;
+        }
+        View hostView = host.getMagnifierHostView();
+        if (hostView == null || host.getViewWidth() <= 0 || host.getViewHeight() <= 0) {
+            return;
+        }
+        try {
+            if (magnifier == null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    magnifier = new Magnifier.Builder(hostView)
+                            .setCornerRadius(12f * density)
+                            .setDefaultSourceToMagnifierOffset(0, -Math.round(48f * density))
+                            .build();
+                } else {
+                    magnifier = new Magnifier(hostView);
+                }
+            }
+            boolean wordWrap = state.getConfig().wordWrap;
+            float viewX = host.getPaddingLeftPx() + layout.getCursorX(pos.line, pos.column)
+                    - (wordWrap ? 0 : host.getScrollXPx());
+            float viewY = host.getPaddingTopPx()
+                    + (layout.absoluteVisualRow(pos.line, pos.column) + 0.5f) * layout.getLineHeightPx()
+                    - host.getScrollYPx();
+            float clampedX = Math.max(0f, Math.min(viewX, host.getViewWidth()));
+            float clampedY = Math.max(0f, Math.min(viewY, host.getViewHeight()));
+            magnifier.show(clampedX, clampedY);
+            magnifierShowing = true;
+        } catch (Throwable ignored) {
+            // Headless/Robolectric environments may not back Magnifier with a hardware surface.
+            magnifierShowing = false;
+        }
+    }
+
+    private void dismissMagnifier() {
+        magnifierShowing = false;
+        if (magnifier != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                magnifier.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public void computeScroll() {
@@ -175,49 +492,52 @@ public final class EditorTouchController {
         if (lineLen == 0) {
             return false;
         }
-
-        int targetCol = -1;
-        if (pos.column < lineLen && isWordChar(content.charAt(pos.line, pos.column))) {
-            targetCol = pos.column;
-        } else if (pos.column > 0 && isWordChar(content.charAt(pos.line, pos.column - 1))) {
-            // Restrict backward fallback to whitespace or end-of-line so delimiters are never selected across.
-            if (pos.column >= lineLen || Character.isWhitespace(content.charAt(pos.line, pos.column))) {
-                targetCol = pos.column - 1;
-            }
-        }
-        if (targetCol == -1) {
+        String lineText = content.getLineCopy(pos.line);
+        TextBoundaries.Range range = TextBoundaries.findWordOrTokenRange(lineText, pos.column);
+        if (range.isEmpty()) {
             return false;
         }
-
-        int wordStart = targetCol;
-        while (wordStart > 0 && isWordChar(content.charAt(pos.line, wordStart - 1))) {
-            wordStart--;
-        }
-        int wordEnd = targetCol + 1;
-        while (wordEnd < lineLen && isWordChar(content.charAt(pos.line, wordEnd))) {
-            wordEnd++;
-        }
-        if (wordStart >= wordEnd) {
-            return false;
-        }
-
-        host.setSelectionRange(new ContentPosition(pos.line, wordStart), new ContentPosition(pos.line, wordEnd));
+        hideInsertionHandle();
+        state.clearPreferredVisualX();
+        host.setSelectionRange(new ContentPosition(pos.line, range.start), new ContentPosition(pos.line, range.end));
         return true;
     }
 
-    private static boolean isWordChar(char ch) {
-        return Character.isLetterOrDigit(ch) || ch == '_' || ch == '$';
+    public boolean selectLineAt(int line) {
+        Content content = state.getContent();
+        if (line < 0 || line >= content.lineCount()) {
+            return false;
+        }
+        hideInsertionHandle();
+        state.clearPreferredVisualX();
+        ContentPosition start = new ContentPosition(line, 0);
+        ContentPosition end = (line + 1 < content.lineCount())
+                ? new ContentPosition(line + 1, 0)
+                : new ContentPosition(line, content.lineLength(line));
+        host.setSelectionRange(start, end);
+        host.invalidateView();
+        host.onSelectionChangedExplicit(true);
+        host.notifySelectionChanged();
+        return true;
+    }
+
+    private static float distSq(float x0, float y0, float x1, float y1) {
+        float dx = x0 - x1;
+        float dy = y0 - y1;
+        return dx * dx + dy * dy;
     }
 
     private final class GestureListener extends GestureDetector.SimpleOnGestureListener {
         @Override
         public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
+            hideInsertionHandle();
             host.scrollByDelta((int) distanceX, (int) distanceY);
             return true;
         }
 
         @Override
         public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float velocityX, float velocityY) {
+            hideInsertionHandle();
             int lineHeightPx = layout.getLineHeightPx();
             int totalContentH = layout.getTotalVisualRows() * lineHeightPx
                     + host.getPaddingTopPx() + host.getPaddingBottomPx();
@@ -239,15 +559,35 @@ public final class EditorTouchController {
             if (host.handleFoldPillTap(e.getX(), e.getY())) {
                 return true;
             }
+            long now = SystemClock.uptimeMillis();
+            boolean withinTime = (now - lastTapUpTimeMs) <= doubleTapTimeoutMs;
+            boolean withinSlop = distSq(e.getX(), e.getY(), lastTapX, lastTapY) <= (doubleTapSlopPx * doubleTapSlopPx);
+            if (withinTime && withinSlop) {
+                consecutiveTapCount++;
+            } else {
+                consecutiveTapCount = 1;
+            }
+            lastTapUpTimeMs = now;
+            lastTapX = e.getX();
+            lastTapY = e.getY();
+
             ContentPosition tapped = layout.touchToPosition(e.getX(), e.getY());
+            if (consecutiveTapCount >= 3) {
+                consecutiveTapCount = 0;
+                selectLineAt(tapped.line);
+                return true;
+            }
+            state.clearPreferredVisualX();
             host.setCursorAndClearSelection(tapped);
             host.onTapConfirmed();
+            showInsertionHandle();
             return true;
         }
 
         @Override
         public void onLongPress(@NonNull MotionEvent e) {
             host.flushActiveComposingToUndo();
+            consecutiveTapCount = 0;
             ContentPosition pressed = layout.touchToPosition(e.getX(), e.getY());
             if (selectWordAt(pressed)) {
                 host.onLongPressWordSelected();

@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.views.editor;
 
 import android.graphics.Paint;
+import android.os.Build;
 import android.text.TextPaint;
 
 import androidx.annotation.NonNull;
@@ -10,6 +11,7 @@ import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentLine;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.editor.text.TextBoundaries;
 import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.views.WordWrapHelper;
 
@@ -646,45 +648,50 @@ public final class VisualLayoutEngine {
         int visualCol = 0;
         Paint paint = host.getTextPaint();
 
-        int i = subRowStart;
-        while (i < targetCol) {
-            int chunkLen = Math.min(targetCol - i, scratchChars.length);
-            int copied = content.getLineChars(line, i, i + chunkLen, scratchChars);
-            if (copied <= 0) {
-                break;
-            }
-            int j = 0;
-            while (j < copied) {
-                char c = scratchChars[j];
-                if (c == '\t') {
-                    int spaces = effectiveTabSize - (visualCol % effectiveTabSize);
-                    cx += spaces * spaceW;
-                    visualCol += spaces;
-                    j++;
-                } else if (Character.isHighSurrogate(c)) {
-                    char low = (j + 1 < copied)
-                            ? scratchChars[j + 1]
-                            : (i + j + 1 < targetCol && i + j + 1 < lineLen ? content.charAt(line, i + j + 1) : 0);
-                    if (low != 0 && Character.isLowSurrogate(low)) {
-                        surrogateBuffer[0] = c;
-                        surrogateBuffer[1] = low;
-                        cx += paint != null ? paint.measureText(surrogateBuffer, 0, 2) : charWidth * 2f;
-                        visualCol += 2;
-                        j += 2;
+        ContentLine contentLine = content.getLine(line);
+        if (paint != null && hasNonAscii(contentLine, subRowStart, targetCol)) {
+            cx = measureNonAsciiCursorX(content.getLineCopy(line), subRowStart, targetCol, effectiveTabSize, spaceW, paint);
+        } else {
+            int i = subRowStart;
+            while (i < targetCol) {
+                int chunkLen = Math.min(targetCol - i, scratchChars.length);
+                int copied = content.getLineChars(line, i, i + chunkLen, scratchChars);
+                if (copied <= 0) {
+                    break;
+                }
+                int j = 0;
+                while (j < copied) {
+                    char c = scratchChars[j];
+                    if (c == '\t') {
+                        int spaces = effectiveTabSize - (visualCol % effectiveTabSize);
+                        cx += spaces * spaceW;
+                        visualCol += spaces;
+                        j++;
+                    } else if (Character.isHighSurrogate(c)) {
+                        char low = (j + 1 < copied)
+                                ? scratchChars[j + 1]
+                                : (i + j + 1 < targetCol && i + j + 1 < lineLen ? content.charAt(line, i + j + 1) : 0);
+                        if (low != 0 && Character.isLowSurrogate(low)) {
+                            surrogateBuffer[0] = c;
+                            surrogateBuffer[1] = low;
+                            cx += paint != null ? paint.measureText(surrogateBuffer, 0, 2) : charWidth * 2f;
+                            visualCol += 2;
+                            j += 2;
+                        } else {
+                            cx += charWidth;
+                            visualCol++;
+                            j++;
+                        }
+                    } else if (Character.isLowSurrogate(c)) {
+                        j++;
                     } else {
                         cx += charWidth;
                         visualCol++;
                         j++;
                     }
-                } else if (Character.isLowSurrogate(c)) {
-                    j++;
-                } else {
-                    cx += charWidth;
-                    visualCol++;
-                    j++;
                 }
+                i += j;
             }
-            i += j;
         }
 
         List<HighlightToken> tokens = content.getLine(line).getTokens();
@@ -738,6 +745,12 @@ public final class VisualLayoutEngine {
         int visualCol = 0;
         int i = colOffset;
         Paint paint = host.getTextPaint();
+
+        if (paint != null && hasNonAscii(content.getLine(logicalLine), colOffset, colEnd)) {
+            int hitCol = touchToPositionNonAscii(content.getLineCopy(logicalLine), colOffset, colEnd,
+                    relativeX, effectiveTabSize, spaceW, paint, tokens);
+            return new ContentPosition(logicalLine, Math.max(0, Math.min(hitCol, lineLen)));
+        }
 
         boolean done = false;
         while (i < colEnd && !done) {
@@ -814,6 +827,124 @@ public final class VisualLayoutEngine {
 
         int col = Math.max(0, Math.min(i, lineLen));
         return new ContentPosition(logicalLine, col);
+    }
+
+    private static boolean hasNonAscii(@NonNull ContentLine line, int start, int end) {
+        int safeEnd = Math.min(end, line.length());
+        for (int i = Math.max(0, start); i < safeEnd; i++) {
+            if (line.charAt(i) >= 0x80) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private float measureRunAdvanceCompat(@NonNull Paint paint,
+                                          @NonNull String lineText,
+                                          int segStart,
+                                          int segEnd,
+                                          int contextStart,
+                                          int contextEnd,
+                                          int targetCol) {
+        if (targetCol <= segStart) {
+            return 0f;
+        }
+        int clampedTarget = Math.min(targetCol, segEnd);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            float adv = paint.getRunAdvance(lineText, segStart, segEnd, contextStart, contextEnd, false, clampedTarget);
+            if (adv > 0f || clampedTarget == segStart) {
+                return adv;
+            }
+        }
+        float measured = paint.measureText(lineText, segStart, clampedTarget);
+        return measured > 0f ? measured : (clampedTarget - segStart) * charWidth;
+    }
+
+    private float measureNonAsciiCursorX(@NonNull String lineText,
+                                         int subRowStart,
+                                         int targetCol,
+                                         int effectiveTabSize,
+                                         float spaceW,
+                                         @NonNull Paint paint) {
+        float cx = 0f;
+        int visualCol = 0;
+        int i = subRowStart;
+        int lineLen = lineText.length();
+        while (i < targetCol && i < lineLen) {
+            if (lineText.charAt(i) == '\t') {
+                int spaces = effectiveTabSize - (visualCol % effectiveTabSize);
+                cx += spaces * spaceW;
+                visualCol += spaces;
+                i++;
+            } else {
+                int segStart = i;
+                while (i < lineLen && lineText.charAt(i) != '\t') {
+                    i++;
+                }
+                int segEnd = i;
+                int runTarget = Math.min(targetCol, segEnd);
+                cx += measureRunAdvanceCompat(paint, lineText, segStart, segEnd, segStart, segEnd, runTarget);
+                visualCol += (runTarget - segStart);
+            }
+        }
+        return cx;
+    }
+
+    private int touchToPositionNonAscii(@NonNull String lineText,
+                                        int colOffset,
+                                        int colEnd,
+                                        float relativeX,
+                                        int effectiveTabSize,
+                                        float spaceW,
+                                        @NonNull Paint paint,
+                                        @Nullable List<HighlightToken> tokens) {
+        if (relativeX <= 0f || colOffset >= colEnd) {
+            return colOffset;
+        }
+        int tokenCount = tokens != null ? tokens.size() : 0;
+        int tokIdx = tokenCount > 0 ? findFirstTokenAtOrAfter(tokens, colOffset) : 0;
+        float currentX = 0f;
+        int visualCol = 0;
+        int pos = colOffset;
+        while (pos < colEnd) {
+            float circleExtra = 0f;
+            if (tokenCount > 0) {
+                while (tokIdx < tokenCount && tokens.get(tokIdx).startCol < pos) {
+                    tokIdx++;
+                }
+                int scan = tokIdx;
+                while (scan < tokenCount && tokens.get(scan).startCol == pos) {
+                    if (tokens.get(scan).hasPreviewColor) {
+                        circleExtra = charWidth * 1.2f;
+                        break;
+                    }
+                    scan++;
+                }
+            }
+            if (lineText.charAt(pos) == '\t') {
+                int spaces = effectiveTabSize - (visualCol % effectiveTabSize);
+                float tabAdvance = circleExtra + spaces * spaceW;
+                if (relativeX < currentX + tabAdvance * 0.5f) {
+                    return pos;
+                }
+                currentX += tabAdvance;
+                visualCol += spaces;
+                pos++;
+            } else {
+                int nextPos = TextBoundaries.stepRight(lineText, pos);
+                if (nextPos > colEnd) {
+                    nextPos = colEnd;
+                }
+                float glyphW = circleExtra + measureRunAdvanceCompat(paint, lineText, pos, nextPos, colOffset, colEnd, nextPos);
+                if (relativeX < currentX + glyphW * 0.5f) {
+                    return pos;
+                }
+                currentX += glyphW;
+                visualCol += (nextPos - pos);
+                pos = nextPos;
+            }
+        }
+        return TextBoundaries.snapBoundary(lineText, colEnd, false);
     }
 
     @NonNull

@@ -170,6 +170,7 @@ public final class EditorHostAdapter implements
     @Override public int getScrollYPx() { return cb.getScrollYPx(); }
     @Nullable @Override public Context getViewContext() { return cb.getViewContext(); }
     @NonNull @Override public View getAnchorView() { return cb.asView(); }
+    @Nullable @Override public View getMagnifierHostView() { return cb.asView(); }
     @NonNull @Override public ModalKeyTarget getModalKeyTarget() { return cb; }
     @Override public boolean isViewFocused() { return cb.isViewFocused(); }
     @Override public void requestViewFocus() { cb.requestViewFocus(); }
