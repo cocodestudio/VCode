@@ -6,6 +6,7 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.EditOrigin;
+import com.cocode.vcode.ide.core.editor.text.TextBoundaries;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.lsp.EditorHost;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
@@ -71,6 +72,7 @@ public final class EditorDocumentMutations {
         void restartImeInputOnReload();
         void dispatchContentChanged();
         void notifySelectionChanged();
+        default void onSelectionChangedExplicit(boolean hasSelection) {}
         void postEnsureCursorVisible();
         void setSettingTextFlag(boolean setting);
         void setProgrammaticChangeFlag(boolean programmatic);
@@ -303,6 +305,9 @@ public final class EditorDocumentMutations {
                 content.replace(startPos.line, startPos.column, endPos.line, endPos.column, newSlice, EditOrigin.FORMAT);
 
                 ContentPosition newCursor = content.positionAt(remappedCursor);
+                newCursor = new ContentPosition(newCursor.line,
+                        TextBoundaries.snapBoundary(content.getLineCopy(newCursor.line), newCursor.column, false));
+                state.clearPreferredVisualX();
                 host.setCursor(newCursor);
                 host.setSelectionAnchor(null);
                 host.setLongestLineLength(content.longestLineLength());
@@ -316,11 +321,12 @@ public final class EditorDocumentMutations {
         }
 
         host.scrollToCoords(oldScrollX, oldScrollY);
-        host.setCursorVisible(true);
+        host.setCursorVisible(!state.getConfig().readOnly);
         host.scheduleBlink();
         host.requestViewLayout();
         host.invalidateView();
         host.scheduleHighlight();
+        host.onSelectionChangedExplicit(false);
         host.notifySelectionChanged();
     }
 
@@ -467,10 +473,21 @@ public final class EditorDocumentMutations {
             content.replace(0, 0, lastLine, lastCol, newContent, EditOrigin.EXTERNAL_RELOAD);
 
             ContentPosition clampedCursor = state.clampPosition(oldCursor);
+            clampedCursor = new ContentPosition(clampedCursor.line,
+                    TextBoundaries.snapBoundary(content.getLineCopy(clampedCursor.line), clampedCursor.column, false));
+            state.clearPreferredVisualX();
             host.setCursor(clampedCursor);
+            boolean hasRemainingSelection = false;
             if (oldSelectionAnchor != null) {
                 ContentPosition clampedAnchor = state.clampPosition(oldSelectionAnchor);
-                host.setSelectionAnchor(clampedAnchor.isSameAs(clampedCursor) ? null : clampedAnchor);
+                clampedAnchor = new ContentPosition(clampedAnchor.line,
+                        TextBoundaries.snapBoundary(content.getLineCopy(clampedAnchor.line), clampedAnchor.column, false));
+                if (clampedAnchor.isSameAs(clampedCursor)) {
+                    host.setSelectionAnchor(null);
+                } else {
+                    host.setSelectionAnchor(clampedAnchor);
+                    hasRemainingSelection = true;
+                }
             } else {
                 host.setSelectionAnchor(null);
             }
@@ -481,11 +498,14 @@ public final class EditorDocumentMutations {
             state.getUndoStack().clear();
 
             host.rebuildVisualLayout();
-            host.setCursorVisible(true);
+            host.setCursorVisible(!state.getConfig().readOnly);
             host.scheduleBlink();
             host.requestViewLayout();
             host.invalidateView();
             host.scheduleHighlight();
+            if (!hasRemainingSelection) {
+                host.onSelectionChangedExplicit(false);
+            }
             host.notifySelectionChanged();
             host.scrollToCoords(oldScrollX, oldScrollY);
             host.postScrollToCoords(oldScrollX, oldScrollY);

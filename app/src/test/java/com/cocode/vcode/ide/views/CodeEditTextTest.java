@@ -1791,11 +1791,12 @@ public class CodeEditTextTest {
         editor.onFocusChanged(false, 0, null);
         assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
 
-        // External user action (cursor move / undo / touch) with active composing MUST sync IME once.
+        // External cursor move with active composing flushes composing locally and syncs via
+        // updateSelection instead of calling restartInput (prevents IME flicker during scrubbing).
         secondIc.setComposingText("z", 1);
         assertTrue(editor.composingStart >= 0);
         editor.moveCursorHorizontal(false, false);
-        assertEquals(baselineRestarts + 1, editor.composingRestartInputCountForTest);
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
         assertEquals(-1, editor.composingStart);
         assertEquals(-1, editor.composingEnd);
     }

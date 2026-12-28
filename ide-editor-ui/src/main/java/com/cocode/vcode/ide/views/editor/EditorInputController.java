@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.views.editor;
 
-import android.app.Activity;
 import android.content.Context;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 
 import androidx.annotation.NonNull;
@@ -11,6 +11,7 @@ import androidx.annotation.VisibleForTesting;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.EditOrigin;
+import com.cocode.vcode.ide.core.editor.text.TextBoundaries;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyInput;
@@ -111,6 +112,10 @@ public final class EditorInputController {
         void applyTextEdits(@NonNull List<TextEdit> edits);
         boolean isUndoOrApplyingOrSettingText();
         boolean isProgrammaticChange();
+        default boolean isReadOnly() { return false; }
+        default void insertTypedText(@NonNull String text) {}
+        default void emitCursorAnchorInfo() {}
+        default void setCursorUpdatesMonitorEnabled(boolean enabled) {}
         default boolean unfoldRangesContaining(int line) { return false; }
     }
 
@@ -125,6 +130,8 @@ public final class EditorInputController {
     private int imeBatchDepth = 0;
     private boolean pendingBatchInvalidate = false;
     private boolean pendingBatchContentChanged = false;
+    private int pendingDeadAccent = 0;
+    private boolean keyRepeatInProgress = false;
 
     final Runnable autoCompleteRunnable = this::triggerAutoComplete;
     final Runnable bracketMatchRunnable;
@@ -140,13 +147,53 @@ public final class EditorInputController {
     public Host getHost() { return host; }
     public EditorState getState() { return state; }
     public void syncIndentEngine() { completionInserter.syncIndentEngine(); }
+    public void clearPendingDeadAccent() { pendingDeadAccent = 0; }
+    public boolean isKeyRepeatInProgress() { return keyRepeatInProgress; }
 
     public boolean onKeyDown(int keyCode, @NonNull KeyEvent event) {
         if (host.isUndoOrApplyingOrSettingText()) {
             return host.superOnKeyDown(keyCode, event);
         }
 
-        boolean hasCommandModifier = event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed();
+        boolean readOnly = state.getConfig().readOnly || host.isReadOnly();
+        boolean isShift = event.isShiftPressed();
+        boolean isCtrl = event.isCtrlPressed() || event.isMetaPressed();
+        boolean isAlt = event.isAltPressed();
+        boolean rightAlt = (event.getMetaState() & KeyEvent.META_ALT_RIGHT_ON) != 0;
+        int unicodeChar = event.getUnicodeChar();
+        KeyInput keyInput = new KeyInput(
+                keyCode, event.getAction() == KeyEvent.ACTION_DOWN,
+                event.isCtrlPressed(), isAlt, isShift, event.isMetaPressed(),
+                rightAlt, unicodeChar);
+        boolean isAltGrPrintable = keyInput.isAltGrPrintable();
+        boolean hasCommandModifier = !isAltGrPrintable && (isCtrl || isAlt);
+        keyRepeatInProgress = event.getRepeatCount() > 0;
+        try {
+            return onKeyDownInternal(keyCode, event, keyInput, readOnly, isShift, isCtrl, isAlt,
+                    isAltGrPrintable, hasCommandModifier, unicodeChar);
+        } finally {
+            keyRepeatInProgress = false;
+        }
+    }
+
+    private boolean onKeyDownInternal(int keyCode,
+                                      @NonNull KeyEvent event,
+                                      @NonNull KeyInput keyInput,
+                                      boolean readOnly,
+                                      boolean isShift,
+                                      boolean isCtrl,
+                                      boolean isAlt,
+                                      boolean isAltGrPrintable,
+                                      boolean hasCommandModifier,
+                                      int unicodeChar) {
+        // AltGr printable characters (e.g. '{', '}', '[', ']', '@', '\\' on international layouts)
+        // must bypass shortcut matching and command modifiers to insert directly as text.
+        if (isAltGrPrintable) {
+            if (readOnly) {
+                return true;
+            }
+            return handlePrintableUnicode(unicodeChar);
+        }
 
         // Modal tier 1: active autocomplete owns navigation, accept, and Escape unless a modifier chord is held.
         if (!hasCommandModifier && host.isAutoCompletePopupShowing()) {
@@ -158,19 +205,22 @@ public final class EditorInputController {
                     host.moveAutoCompleteSelection(-1);
                     return true;
                 case KeyEvent.KEYCODE_TAB:
-                    if (event.isShiftPressed() && host.isSnippetSessionActive()) {
+                    if (readOnly) return true;
+                    if (isShift && host.isSnippetSessionActive()) {
                         host.retreatSnippetTabstop();
                         return true;
                     }
                     // Fall through to accept suggestion
                 case KeyEvent.KEYCODE_ENTER:
                 case KeyEvent.KEYCODE_NUMPAD_ENTER: {
+                    if (readOnly) return true;
                     CompletionItem selected = host.getSelectedCompletionItem();
                     if (selected != null) insertCompletion(selected);
                     else host.dismissAutoCompletePopup();
                     return true;
                 }
                 case KeyEvent.KEYCODE_ESCAPE:
+                    pendingDeadAccent = 0;
                     host.dismissAutoCompletePopup();
                     return true;
             }
@@ -178,6 +228,7 @@ public final class EditorInputController {
 
         // Modal tier 1b: floating popups consume Escape before snippet or editor actions.
         if (!hasCommandModifier && keyCode == KeyEvent.KEYCODE_ESCAPE && host.isAnyFloatingPopupShowing()) {
+            pendingDeadAccent = 0;
             host.dismissAllFloatingPopups();
             return true;
         }
@@ -185,38 +236,30 @@ public final class EditorInputController {
         // Modal tier 2: active snippet session owns Tab/Shift+Tab jumps and Escape cancellation.
         if (!hasCommandModifier && host.isSnippetSessionActive()) {
             if (keyCode == KeyEvent.KEYCODE_TAB) {
-                if (event.isShiftPressed()) host.retreatSnippetTabstop();
+                if (isShift) host.retreatSnippetTabstop();
                 else host.advanceSnippetTabstop();
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                pendingDeadAccent = 0;
                 host.cancelSnippetSession();
                 return true;
             }
         }
 
-        // Tier 3 & 4: KeybindingManager editor commands, Shift+Z redo fallback, and global chord forwarding.
+        // Tier 3: KeybindingManager editor commands (global commands are handled upstream in
+        // EditorActivity.dispatchKeyEvent — never re-dispatch back into the Activity here).
         KeybindingManager km = KeybindingManager.getInstance();
-        KeyInput keyInput = new KeyInput(
-                keyCode, event.getAction() == KeyEvent.ACTION_DOWN,
-                event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.isMetaPressed());
         KeyCommand cmd = km.findCommand(keyInput, KeyCommand.Scope.EDITOR, host.getModalKeyTarget());
-        if (cmd != null && host.executeEditorCommand(cmd)) return true;
-
-        if (keyCode == KeyEvent.KEYCODE_Z && (event.isCtrlPressed() || event.isMetaPressed()) && event.isShiftPressed()) {
-            host.redo();
-            return true;
-        }
-        if (cmd == null && (hasCommandModifier
-                || (keyCode >= KeyEvent.KEYCODE_F1 && keyCode <= KeyEvent.KEYCODE_F12))) {
-            KeyCommand globalCmd = km.findCommand(keyInput, KeyCommand.Scope.GLOBAL, host.getModalKeyTarget());
-            Context ctx = host.getViewContext();
-            if (globalCmd != null && ctx instanceof Activity && ((Activity) ctx).dispatchKeyEvent(event)) {
+        if (cmd != null && cmd.getScope() == KeyCommand.Scope.EDITOR) {
+            if (host.executeEditorCommand(cmd)) {
+                pendingDeadAccent = 0;
                 return true;
             }
         }
 
         if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            pendingDeadAccent = 0;
             if (host.isAnyFloatingPopupShowing()) {
                 host.dismissAllFloatingPopups();
                 return true;
@@ -235,52 +278,65 @@ public final class EditorInputController {
             }
         }
 
-        boolean isShift = event.isShiftPressed();
-        boolean isCtrl = event.isCtrlPressed() || event.isMetaPressed();
-
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                if (isCtrl) host.moveCursorWord(false, isShift);
+                pendingDeadAccent = 0;
+                if (isCtrl || isAlt) host.moveCursorWord(false, isShift);
                 else host.moveCursorHorizontal(false, isShift);
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (isCtrl) host.moveCursorWord(true, isShift);
+                pendingDeadAccent = 0;
+                if (isCtrl || isAlt) host.moveCursorWord(true, isShift);
                 else host.moveCursorHorizontal(true, isShift);
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
+                pendingDeadAccent = 0;
                 host.moveCursorVertical(true, isShift);
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
+                pendingDeadAccent = 0;
                 host.moveCursorVertical(false, isShift);
                 return true;
             case KeyEvent.KEYCODE_MOVE_HOME:
+                pendingDeadAccent = 0;
                 if (isCtrl) host.moveCursorDocumentBoundary(true, isShift);
                 else host.moveCursorLineBoundary(true, isShift);
                 return true;
             case KeyEvent.KEYCODE_MOVE_END:
+                pendingDeadAccent = 0;
                 if (isCtrl) host.moveCursorDocumentBoundary(false, isShift);
                 else host.moveCursorLineBoundary(false, isShift);
                 return true;
             case KeyEvent.KEYCODE_PAGE_UP:
+                pendingDeadAccent = 0;
                 host.moveCursorPage(true, isShift);
                 return true;
             case KeyEvent.KEYCODE_PAGE_DOWN:
+                pendingDeadAccent = 0;
                 host.moveCursorPage(false, isShift);
                 return true;
             case KeyEvent.KEYCODE_DEL:
+                pendingDeadAccent = 0;
+                if (readOnly) return true;
                 if (isCtrl) deleteWord(false);
                 else performBackspace();
                 return true;
             case KeyEvent.KEYCODE_FORWARD_DEL:
+                pendingDeadAccent = 0;
+                if (readOnly) return true;
                 if (isCtrl) deleteWord(true);
                 else performForwardDelete();
                 return true;
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                pendingDeadAccent = 0;
+                if (readOnly) return true;
                 performNewlineInsert();
                 return true;
             case KeyEvent.KEYCODE_TAB:
+                pendingDeadAccent = 0;
                 if (isCtrl) return false;
+                if (readOnly) return true;
                 if (host.isSnippetSessionActive()) {
                     if (isShift) host.retreatSnippetTabstop();
                     else host.advanceSnippetTabstop();
@@ -290,7 +346,46 @@ public final class EditorInputController {
                 else host.indent();
                 return true;
         }
+
+        if (!isCtrl && !isAlt && !event.isMetaPressed() && handlePrintableUnicode(unicodeChar)) {
+            return true;
+        }
+
         return host.superOnKeyDown(keyCode, event);
+    }
+
+    private boolean handlePrintableUnicode(int unicodeChar) {
+        if (unicodeChar == 0) {
+            return false;
+        }
+        if ((unicodeChar & KeyCharacterMap.COMBINING_ACCENT) != 0) {
+            if (state.getConfig().readOnly || host.isReadOnly()) {
+                return true;
+            }
+            pendingDeadAccent = unicodeChar & KeyCharacterMap.COMBINING_ACCENT_MASK;
+            return true;
+        }
+        if (Character.isISOControl(unicodeChar)) {
+            return false;
+        }
+        if (state.getConfig().readOnly || host.isReadOnly()) {
+            return true;
+        }
+        String textToInsert;
+        if (pendingDeadAccent != 0) {
+            int accent = pendingDeadAccent;
+            pendingDeadAccent = 0;
+            int combined = KeyCharacterMap.getDeadChar(accent, unicodeChar);
+            if (combined != 0) {
+                textToInsert = new String(Character.toChars(combined));
+            } else {
+                textToInsert = new String(Character.toChars(accent)) + new String(Character.toChars(unicodeChar));
+            }
+        } else {
+            textToInsert = new String(Character.toChars(unicodeChar));
+        }
+        host.insertTypedText(textToInsert);
+        return true;
     }
 
     public boolean onKeyPreIme(int keyCode, @NonNull KeyEvent event) {
@@ -303,21 +398,25 @@ public final class EditorInputController {
     }
 
     public void performBackspace() {
-        host.flushActiveComposingToUndo(true);
+        if (state.getConfig().readOnly || host.isReadOnly()) return;
+        host.flushActiveComposingToUndo(false);
         executeDeletion(this::performBackspaceInternal);
     }
 
     void performBackspaceFromIme() {
+        if (state.getConfig().readOnly || host.isReadOnly()) return;
         host.flushActiveComposingToUndo(false);
         executeDeletion(this::performBackspaceInternal);
     }
 
     public void performForwardDelete() {
+        if (state.getConfig().readOnly || host.isReadOnly()) return;
         executeDeletion(this::performForwardDeleteInternal);
     }
 
     public void deleteWord(boolean forward) {
-        host.flushActiveComposingToUndo(true);
+        if (state.getConfig().readOnly || host.isReadOnly()) return;
+        host.flushActiveComposingToUndo(false);
         if (state.hasSelection()) {
             performForwardDelete();
             return;
@@ -352,6 +451,7 @@ public final class EditorInputController {
     }
 
     public void performNewlineInsert() {
+        if (state.getConfig().readOnly || host.isReadOnly()) return;
         Content content = state.getContent();
         ContentPosition selAnchorBefore = state.getSelectionAnchor();
         ContentPosition beforeCursor = state.getCursor();
@@ -433,7 +533,9 @@ public final class EditorInputController {
     }
 
     public void executeDeletion(@NonNull Runnable deletionAction) {
-        host.flushActiveComposingToUndo(true);
+        if (state.getConfig().readOnly || host.isReadOnly()) return;
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();
         boolean wasVisible = host.isAutoCompletePopupShowing();
@@ -522,13 +624,15 @@ public final class EditorInputController {
         int cursorFlat = content.flatOffset(cursor);
         if (cursorFlat <= 0) return;
 
-        ContentPosition newPos = content.positionAt(cursorFlat - 1);
-        String deleted = newPos.column < content.lineLength(newPos.line)
-                ? String.valueOf(content.charAt(newPos.line, newPos.column)) : "\n";
+        int prevFlat = cursor.column > 0
+                ? content.flatOffset(cursor.line, TextBoundaries.stepLeft(content.getLineCopy(cursor.line), cursor.column))
+                : cursorFlat - 1;
+        ContentPosition newPos = content.positionAt(prevFlat);
+        String deleted = safeSubstring(content, prevFlat, cursorFlat);
 
         boolean deletePair = false;
         EditorState.EditorConfig cfg = state.getConfig();
-        if (cfg.deleteMatchingPairs && newPos.line == cursor.line
+        if (cfg.deleteMatchingPairs && deleted.length() == 1 && newPos.line == cursor.line
                 && cursor.column < content.lineLength(cursor.line)
                 && (cfg.autoCloseBrackets || cfg.autoCloseQuotes)) {
             deletePair = isMatchingPair(deleted.charAt(0), content.charAt(cursor.line, cursor.column));
@@ -539,8 +643,9 @@ public final class EditorInputController {
         host.setCursor(newPos);
         host.setSelectionAnchor(null);
         deleteRangeWithMirrorUndo(newPos.line, newPos.column, delEnd.line, delEnd.column,
-                cursorFlat - 1, totalDeleted, host.snapshotAt(cursor, null), host.snapshotAt(newPos, null));
+                prevFlat, totalDeleted, host.snapshotAt(cursor, null), host.snapshotAt(newPos, null));
         finishCursorEditVisuals();
+        host.notifySelectionChanged();
     }
 
     private void performForwardDeleteInternal() {
@@ -561,21 +666,26 @@ public final class EditorInputController {
         int cursorFlat = content.flatOffset(cursor);
         if (cursorFlat >= content.totalLength()) return;
 
-        ContentPosition endPos = content.positionAt(cursorFlat + 1);
-        String deleted = cursor.column < content.lineLength(cursor.line)
-                ? String.valueOf(content.charAt(cursor.line, cursor.column)) : "\n";
+        int nextFlat = cursor.column < content.lineLength(cursor.line)
+                ? content.flatOffset(cursor.line, TextBoundaries.stepRight(content.getLineCopy(cursor.line), cursor.column))
+                : cursorFlat + 1;
+        ContentPosition endPos = content.positionAt(nextFlat);
+        String deleted = safeSubstring(content, cursorFlat, nextFlat);
         deleteRangeWithMirrorUndo(cursor.line, cursor.column, endPos.line, endPos.column,
                 cursorFlat, deleted, host.snapshotAt(cursor, null), host.snapshotAt(cursor, null));
         finishCursorEditVisuals();
+        host.notifySelectionChanged();
     }
 
     void finishCursorEditVisuals() {
         host.postEnsureCursorVisible();
-        host.setCursorVisible(true);
+        host.setCursorVisible(!state.getConfig().readOnly && !host.isReadOnly());
         host.scheduleBlink();
         host.invalidateView();
         host.scheduleHighlight();
-        rescheduleBracketMatch(150L);
+        if (!keyRepeatInProgress) {
+            rescheduleBracketMatch(150L);
+        }
     }
 
     public void insertCompletion(@Nullable CompletionItem item) { completionInserter.insertCompletion(item); }

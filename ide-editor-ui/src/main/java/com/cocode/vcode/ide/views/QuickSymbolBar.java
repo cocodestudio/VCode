@@ -220,7 +220,7 @@ public class QuickSymbolBar extends LinearLayout {
 
     private void onSymbolClicked(String sym) {
         CodeEditText editor = activeEditorRef != null ? activeEditorRef.get() : null;
-        if (editor == null) return;
+        if (editor == null || editor.isReadOnly()) return;
 
         switch (sym) {
             case "Tab":

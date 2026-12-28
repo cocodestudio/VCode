@@ -5,6 +5,7 @@ import android.content.Context;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.InputConnection;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -12,6 +13,8 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.EditOrigin;
+import com.cocode.vcode.ide.core.editor.text.LineEnding;
+import com.cocode.vcode.ide.core.editor.text.TextBoundaries;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -69,8 +72,9 @@ public final class CodeInputConnection extends BaseInputConnection {
 
     @Override
     public boolean commitText(@Nullable CharSequence text, int newCursorPosition) {
+        if (state.getConfig().readOnly || host.isReadOnly()) return false;
         if (text == null) return false;
-        String insertText = text.toString();
+        String insertText = LineEnding.normalizeToLf(text.toString());
         if ("\n".equals(insertText) && acceptSelectedCompletionIfEnabled()) {
             return true;
         }
@@ -127,10 +131,10 @@ public final class CodeInputConnection extends BaseInputConnection {
                 finalPrimaryStart = initStart >= 0 ? initStart : start;
             }
 
-            int finalCursorFlat = Math.max(0, Math.min(
-                    finalPrimaryStart + insertText.length() + (skippedOver ? 1 : 0),
-                    content.totalLength()));
+            int effectiveInsertedLen = insertText.length() + (skippedOver ? 1 : 0);
+            int finalCursorFlat = resolveImeCursorOffset(content, finalPrimaryStart, effectiveInsertedLen, newCursorPosition);
             ContentPosition after = content.positionAt(finalCursorFlat);
+            state.clearPreferredVisualX();
             host.setCursor(after);
             host.setSelectionAnchor(null);
 
@@ -139,6 +143,7 @@ public final class CodeInputConnection extends BaseInputConnection {
             host.resetComposingTracking();
 
             controller.finishCursorEditVisuals();
+            host.notifySelectionChanged();
             controller.updateAutoCompleteAfterTextInput(insertText);
             return true;
         }
@@ -156,6 +161,7 @@ public final class CodeInputConnection extends BaseInputConnection {
                 delEnd = content.positionAt(selEnd);
                 deletedSel = safeSubstring(content, selStart, selEnd);
                 if (insertText.isEmpty()) {
+                    state.clearPreferredVisualX();
                     host.setCursor(delStart);
                     host.setSelectionAnchor(null);
                     controller.deleteRangeWithMirrorUndo(delStart.line, delStart.column, delEnd.line, delEnd.column,
@@ -170,12 +176,13 @@ public final class CodeInputConnection extends BaseInputConnection {
             host.setSelectionAnchor(null);
         }
 
-        insertAtCursor(insertText, deletedSel, delStart, delEnd, beforeCursor, selAnchorBefore);
+        insertAtCursor(insertText, newCursorPosition, deletedSel, delStart, delEnd, beforeCursor, selAnchorBefore);
         return true;
     }
 
     @Override
     public boolean setComposingText(@Nullable CharSequence text, int newCursorPosition) {
+        if (state.getConfig().readOnly || host.isReadOnly()) return false;
         Content content = state.getContent();
         if (host.getComposingStart() < 0) {
             if (state.hasSelection()) {
@@ -197,7 +204,7 @@ public final class CodeInputConnection extends BaseInputConnection {
         }
 
         controller.removeBracketMatchCallback();
-        String str = text != null ? text.toString() : "";
+        String str = LineEnding.normalizeToLf(text != null ? text.toString() : "");
         state.setSuppressingMirrorUndo(true);
         try {
             replaceRange(host.getComposingStart(), host.getComposingEnd(), str);
@@ -211,7 +218,12 @@ public final class CodeInputConnection extends BaseInputConnection {
                 ? cmGroup.getPrimaryRange().getStart()
                 : host.getComposingStart();
         host.updateComposingMirrorsAndBounds(baseStart + str.length());
-        host.setCursor(content.positionAt(host.getComposingEnd()));
+        int resolvedCursor = resolveImeCursorOffset(content, baseStart, str.length(), newCursorPosition);
+        state.clearPreferredVisualX();
+        host.setCursor(content.positionAt(resolvedCursor));
+        host.setCursorVisible(true);
+        host.scheduleBlink();
+        host.notifySelectionChanged();
         return true;
     }
 
@@ -239,6 +251,7 @@ public final class CodeInputConnection extends BaseInputConnection {
 
     @Override
     public boolean setComposingRegion(int start, int end) {
+        if (state.getConfig().readOnly || host.isReadOnly()) return false;
         host.flushActiveComposingToUndo(false);
         Content content = state.getContent();
         int total = content.totalLength();
@@ -250,7 +263,33 @@ public final class CodeInputConnection extends BaseInputConnection {
     }
 
     @Override
+    public boolean requestCursorUpdates(int cursorUpdateMode) {
+        boolean monitor = (cursorUpdateMode & InputConnection.CURSOR_UPDATE_MONITOR) != 0;
+        host.setCursorUpdatesMonitorEnabled(monitor);
+        if ((cursorUpdateMode & InputConnection.CURSOR_UPDATE_IMMEDIATE) != 0) {
+            host.emitCursorAnchorInfo();
+        }
+        return true;
+    }
+
+    @Override
+    public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+        if (state.getConfig().readOnly || host.isReadOnly()) return false;
+        if (beforeLength < 0 || afterLength < 0) return false;
+        host.flushActiveComposingToUndo(false);
+        Content content = state.getContent();
+        int cursorFlat = content.flatOffset(state.getCursor());
+        int total = content.totalLength();
+        int beforeStart = walkCodePoints(content, cursorFlat, -beforeLength);
+        int afterEnd = walkCodePoints(content, cursorFlat, afterLength);
+        int safeBefore = Math.max(0, cursorFlat - beforeStart);
+        int safeAfter = Math.max(0, Math.min(total, afterEnd) - cursorFlat);
+        return deleteSurroundingText(safeBefore, safeAfter);
+    }
+
+    @Override
     public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+        if (state.getConfig().readOnly || host.isReadOnly()) return false;
         host.flushActiveComposingToUndo(false);
         controller.executeDeletion(() -> deleteSurroundingTextInternal(beforeLength, afterLength));
         return true;
@@ -338,10 +377,11 @@ public final class CodeInputConnection extends BaseInputConnection {
         }
 
         host.postEnsureCursorVisible();
-        host.setCursorVisible(true);
+        host.setCursorVisible(!state.getConfig().readOnly && !host.isReadOnly());
         host.scheduleBlink();
         host.invalidateView();
         host.scheduleHighlight();
+        host.notifySelectionChanged();
     }
 
     @Override
@@ -379,9 +419,11 @@ public final class CodeInputConnection extends BaseInputConnection {
     @Override
     public boolean sendKeyEvent(@NonNull KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN) return super.sendKeyEvent(event);
+        boolean readOnly = state.getConfig().readOnly || host.isReadOnly();
 
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_DEL:
+                if (readOnly) return true;
                 if (event.isCtrlPressed() || event.isMetaPressed()) {
                     host.flushActiveComposingToUndo(false);
                     controller.deleteWord(false);
@@ -390,12 +432,14 @@ public final class CodeInputConnection extends BaseInputConnection {
                 }
                 return true;
             case KeyEvent.KEYCODE_FORWARD_DEL:
+                if (readOnly) return true;
                 host.flushActiveComposingToUndo(false);
                 if (event.isCtrlPressed() || event.isMetaPressed()) controller.deleteWord(true);
                 else controller.performForwardDelete();
                 return true;
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (readOnly) return true;
                 if (event.isCtrlPressed() || event.isMetaPressed()
                         || event.isShiftPressed() || event.isAltPressed()) {
                     if (controller.onKeyDown(event.getKeyCode(), event)) return true;
@@ -410,6 +454,7 @@ public final class CodeInputConnection extends BaseInputConnection {
                     Context ctx = host.getViewContext();
                     return ctx instanceof Activity && ((Activity) ctx).dispatchKeyEvent(event);
                 }
+                if (readOnly) return true;
                 if (host.isAutoCompletePopupShowing() || host.isSnippetSessionActive()
                         || event.isShiftPressed() || event.isAltPressed() || state.hasSelection()) {
                     if (controller.onKeyDown(event.getKeyCode(), event)) return true;
@@ -434,7 +479,8 @@ public final class CodeInputConnection extends BaseInputConnection {
         return true;
     }
 
-    private void insertAtCursor(@NonNull String text, @Nullable String deletedSel,
+    private void insertAtCursor(@NonNull String text, int newCursorPosition,
+                                @Nullable String deletedSel,
                                 @Nullable ContentPosition delStart, @Nullable ContentPosition delEnd,
                                 @NonNull ContentPosition beforeCursor, @Nullable ContentPosition selAnchorBefore) {
         if (text.isEmpty()) return;
@@ -453,9 +499,11 @@ public final class CodeInputConnection extends BaseInputConnection {
             if ((isBracket || isQuote) && beforeFlat < content.totalLength()
                     && before.column < content.lineLength(before.line)
                     && content.charAt(before.line, before.column) == typed) {
+                state.clearPreferredVisualX();
                 host.setCursor(content.positionAt(beforeFlat + 1));
                 host.setSelectionAnchor(null);
                 controller.finishCursorEditVisuals();
+                host.notifySelectionChanged();
                 host.cancelAutoComplete();
                 return;
             }
@@ -495,6 +543,12 @@ public final class CodeInputConnection extends BaseInputConnection {
             }
         }
 
+        if (newCursorPosition != 1 && !hasSnippetMirrors) {
+            int resolvedOffset = resolveImeCursorOffset(content, beforeFlat, text.length(), newCursorPosition);
+            after = content.positionAt(resolvedOffset);
+        }
+
+        state.clearPreferredVisualX();
         host.setCursor(after);
         host.setSelectionAnchor(null);
 
@@ -520,6 +574,7 @@ public final class CodeInputConnection extends BaseInputConnection {
         }
 
         controller.finishCursorEditVisuals();
+        host.notifySelectionChanged();
         controller.updateAutoCompleteAfterTextInput(text);
     }
 
@@ -558,6 +613,63 @@ public final class CodeInputConnection extends BaseInputConnection {
         host.invalidateView();
         host.scheduleHighlight();
         controller.updateAutoCompleteAfterTextInput(replacement);
+    }
+
+    private static int resolveImeCursorOffset(@NonNull Content content,
+                                              int replaceStart,
+                                              int insertedLength,
+                                              int newCursorPosition) {
+        int total = content.totalLength();
+        long safeStart = Math.max(0L, replaceStart);
+        long safeInserted = Math.max(0L, insertedLength);
+        long raw = newCursorPosition > 0
+                ? safeStart + safeInserted + newCursorPosition - 1L
+                : safeStart + newCursorPosition;
+        int clamped = raw <= 0L ? 0 : (raw >= total ? total : (int) raw);
+        return snapOffsetOnLine(content, clamped, newCursorPosition > 0);
+    }
+
+    private static int snapOffsetOnLine(@NonNull Content content, int flatOffset, boolean biasForward) {
+        int total = content.totalLength();
+        if (flatOffset <= 0 || flatOffset >= total) {
+            return Math.max(0, Math.min(flatOffset, total));
+        }
+        ContentPosition pos = content.positionAt(flatOffset);
+        String lineText = content.getLineCopy(pos.line);
+        int snappedCol = TextBoundaries.snapBoundary(lineText, pos.column, biasForward);
+        return content.flatOffset(pos.line, snappedCol);
+    }
+
+    private static int walkCodePoints(@NonNull Content content, int startFlat, int codePointDelta) {
+        int total = content.totalLength();
+        int pos = snapOffsetOnLine(content, startFlat, codePointDelta > 0);
+        if (codePointDelta < 0) {
+            int remaining = -codePointDelta;
+            while (remaining > 0 && pos > 0) {
+                ContentPosition cp = content.positionAt(pos);
+                if (cp.column > 0) {
+                    int prevCol = TextBoundaries.stepLeft(content.getLineCopy(cp.line), cp.column);
+                    pos = content.flatOffset(cp.line, prevCol);
+                } else {
+                    pos--;
+                }
+                remaining--;
+            }
+        } else if (codePointDelta > 0) {
+            int remaining = codePointDelta;
+            while (remaining > 0 && pos < total) {
+                ContentPosition cp = content.positionAt(pos);
+                int lineLen = content.lineLength(cp.line);
+                if (cp.column < lineLen) {
+                    int nextCol = TextBoundaries.stepRight(content.getLineCopy(cp.line), cp.column);
+                    pos = content.flatOffset(cp.line, nextCol);
+                } else {
+                    pos++;
+                }
+                remaining--;
+            }
+        }
+        return pos;
     }
 
     private static boolean splitsSurrogatePair(@NonNull Content content, int flatOffset) {

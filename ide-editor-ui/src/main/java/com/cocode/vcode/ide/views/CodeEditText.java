@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.views;
 
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -8,8 +9,10 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -137,6 +140,10 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     private boolean cursorVisible = true;
     private volatile FileType fileType = FileType.TEXT;
     private File currentFile;
+    private final Rect lastCaretRect = new Rect();
+    private final Rect dirtyCaretRect = new Rect();
+    private int lastKeyboardType = Configuration.KEYBOARD_UNDEFINED;
+    private int lastHardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_UNDEFINED;
 
     private boolean isApplyingHighlight = false;
     private boolean isUndoRedoActive = false;
@@ -151,8 +158,12 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         if (cursorIdleListener != null) cursorIdleListener.onCursorIdle(getSelectionStart());
     };
     private final Runnable blinkRunnable = () -> {
+        if (!shouldBlink()) {
+            mainHandler.removeCallbacks(this.blinkRunnable);
+            return;
+        }
         cursorVisible = !cursorVisible;
-        invalidate();
+        invalidateCaretRect();
         scheduleBlink();
     };
 
@@ -224,7 +235,11 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         setOverScrollMode(View.OVER_SCROLL_NEVER);
         hostAdapter.attachContentChangeListener(content);
         autoCompletePopup.setOnItemSelectedListener(this::insertCompletion);
-        scheduleBlink();
+        Configuration cfg = context.getResources().getConfiguration();
+        if (cfg != null) {
+            lastKeyboardType = cfg.keyboard;
+            lastHardKeyboardHidden = cfg.hardKeyboardHidden;
+        }
     }
 
     private void syncCursorToState() {
@@ -250,6 +265,9 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         repositionVisiblePopups();
+        if (changed) {
+            hostAdapter.emitCursorAnchorInfoIfMonitored();
+        }
     }
 
     @Override protected void onDraw(@NonNull Canvas canvas) {
@@ -292,38 +310,119 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         popupCoordinator.dismissHoverOnScroll();
         if (scrollChangeListener != null) scrollChangeListener.onScrollChanged(h, v);
         highlightController.scheduleHighlight();
+        hostAdapter.emitCursorAnchorInfoIfMonitored();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (shouldShowCaret()) {
+            cursorVisible = true;
+            scheduleBlink();
+        } else {
+            cursorVisible = false;
+        }
     }
 
     @Override protected void onFocusChanged(boolean focused, int direction, Rect prevRect) {
         super.onFocusChanged(focused, direction, prevRect);
         if (focused) {
+            cursorVisible = shouldShowCaret();
             scheduleBlink();
+            invalidate();
         } else {
+            if (inputController != null) inputController.clearPendingDeadAccent();
             flushActiveComposingToUndo(false);
             mainHandler.removeCallbacks(blinkRunnable);
-            cursorVisible = true;
+            cursorVisible = false;
             popupCoordinator.dismissOnFocusLost();
+            invalidate();
         }
     }
 
-    @Override public void onConfigurationChanged(Configuration newConfig) { super.onConfigurationChanged(newConfig); if (renderer != null) renderer.updateCornerRadius(3f * density); }
+    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus && shouldShowCaret()) {
+            cursorVisible = true;
+            scheduleBlink();
+            invalidateCaretRect();
+        } else {
+            mainHandler.removeCallbacks(blinkRunnable);
+            cursorVisible = false;
+            invalidateCaretRect();
+        }
+    }
+
+    @Override protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == View.VISIBLE && shouldShowCaret()) {
+            cursorVisible = true;
+            scheduleBlink();
+            invalidateCaretRect();
+        } else {
+            mainHandler.removeCallbacks(blinkRunnable);
+            cursorVisible = false;
+        }
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == View.VISIBLE && shouldShowCaret()) {
+            cursorVisible = true;
+            scheduleBlink();
+            invalidateCaretRect();
+        } else {
+            mainHandler.removeCallbacks(blinkRunnable);
+            cursorVisible = false;
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (renderer != null) renderer.updateCornerRadius(3f * density);
+        if (newConfig != null) {
+            boolean hardwareKbChanged = newConfig.keyboard != lastKeyboardType
+                    || newConfig.hardKeyboardHidden != lastHardKeyboardHidden;
+            lastKeyboardType = newConfig.keyboard;
+            lastHardKeyboardHidden = newConfig.hardKeyboardHidden;
+            if (hardwareKbChanged) {
+                flushActiveComposingToUndo(false);
+                if (isFocused()) {
+                    post(this::ensureCursorVisible);
+                }
+            }
+        }
+    }
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         visualLayoutEngine.rebuildVisualLayout();
         if (h != oldh) { post(this::ensureCursorVisible); if (h > 0) highlightController.scheduleHighlight(); }
         if ((state.getConfig().wordWrap && w != oldw) || h != oldh) repositionVisiblePopups();
     }
-    @Override public boolean onCheckIsTextEditor() { return true; }
+    @Override public boolean onCheckIsTextEditor() { return !state.getConfig().readOnly; }
     @Override public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+        if (state.getConfig().readOnly) {
+            return null;
+        }
         inputController.forceUnwindImeBatchEdit();
         flushActiveComposingToUndo(false);
         outAttrs.inputType = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        outAttrs.initialCapsMode = 0;
         outAttrs.initialSelStart = getSelectionStart();
         outAttrs.initialSelEnd = getSelectionEnd();
         return new CodeInputConnection(this, inputController);
     }
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) { syncCursorToState(); return inputController.onKeyDown(keyCode, event); }
+    @Override public boolean onKeyMultiple(int keyCode, int repeatCount, KeyEvent event) {
+        if (!state.getConfig().readOnly && keyCode == KeyEvent.KEYCODE_UNKNOWN && event != null) {
+            String chars = event.getCharacters();
+            if (chars != null && !chars.isEmpty()) {
+                hostAdapter.insertTypedText(chars);
+                return true;
+            }
+        }
+        return super.onKeyMultiple(keyCode, repeatCount, event);
+    }
     @Override public boolean onKeyPreIme(int keyCode, KeyEvent event) { return inputController.onKeyPreIme(keyCode, event); }
     @Override public void invalidate() { if (inputController == null || !inputController.deferInvalidateIfInBatch()) super.invalidate(); }
     @Override protected void onDetachedFromWindow() {
@@ -367,13 +466,148 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     @Override public boolean superOnKeyDown(int keyCode, @NonNull KeyEvent event) { return super.onKeyDown(keyCode, event); }
     @Override public boolean superOnKeyPreIme(int keyCode, @NonNull KeyEvent event) { return super.onKeyPreIme(keyCode, event); }
     @Override public void showKeyboard() {
+        if (state.getConfig().readOnly) return;
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
     }
     @Override public void setCursor(@NonNull ContentPosition c) { cursor = c; state.setCursor(c); }
     @Override public void setSelectionAnchor(@Nullable ContentPosition a) { selectionAnchor = a; state.setSelectionAnchor(a); }
-    @Override public void setCursorVisible(boolean visible) { cursorVisible = visible; invalidate(); }
-    @Override public void scheduleBlink() { mainHandler.removeCallbacks(blinkRunnable); if (isFocused()) mainHandler.postDelayed(blinkRunnable, 500); }
+    @Override public void setCursorVisible(boolean visible) {
+        boolean effective = visible && !state.getConfig().readOnly;
+        if (cursorVisible != effective) {
+            cursorVisible = effective;
+            invalidateCaretRect();
+        }
+    }
+    @Override public void scheduleBlink() {
+        mainHandler.removeCallbacks(blinkRunnable);
+        if (!shouldShowCaret()) {
+            cursorVisible = false;
+            return;
+        }
+        if (!areBlinkAnimationsEnabled()) {
+            cursorVisible = true;
+            return;
+        }
+        mainHandler.postDelayed(blinkRunnable, 500);
+    }
+
+    /**
+     * Pauses cursor blinking and commits any active composition without restarting the IME.
+     */
+    public void pauseCursorSession() {
+        mainHandler.removeCallbacks(blinkRunnable);
+        flushActiveComposingToUndo(false);
+        cursorVisible = false;
+        invalidateCaretRect();
+    }
+
+    /**
+     * Resumes cursor blinking if the editor is currently attached, visible, focused, and editable.
+     */
+    public void resumeCursorSession() {
+        if (shouldShowCaret()) {
+            cursorVisible = true;
+            scheduleBlink();
+            invalidateCaretRect();
+        } else {
+            cursorVisible = false;
+        }
+    }
+
+    public boolean isReadOnly() {
+        return state.getConfig().readOnly;
+    }
+
+    /**
+     * Enables or disables Read-Only mode while keeping the editor focusable for arrow navigation,
+     * selection, and copy.
+     */
+    public void setReadOnly(boolean readOnly) {
+        if (state.getConfig().readOnly == readOnly) {
+            return;
+        }
+        state.getConfig().readOnly = readOnly;
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        if (readOnly) {
+            if (inputController != null) inputController.clearPendingDeadAccent();
+            flushActiveComposingToUndo(false);
+            mainHandler.removeCallbacks(blinkRunnable);
+            cursorVisible = false;
+            InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(getWindowToken(), 0);
+                imm.restartInput(this);
+            }
+        } else {
+            InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.restartInput(this);
+            }
+            if (shouldShowCaret()) {
+                cursorVisible = true;
+                scheduleBlink();
+            }
+        }
+        invalidate();
+    }
+
+    private boolean areBlinkAnimationsEnabled() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return ValueAnimator.areAnimatorsEnabled();
+        }
+        try {
+            float scale = Settings.Global.getFloat(
+                    getContext().getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            return scale != 0f;
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    private boolean shouldShowCaret() {
+        return isAttachedToWindow()
+                && isFocused()
+                && hasWindowFocus()
+                && isShown()
+                && selectionAnchor == null
+                && !state.getConfig().readOnly;
+    }
+
+    private boolean shouldBlink() {
+        return shouldShowCaret() && areBlinkAnimationsEnabled();
+    }
+
+    private void computeCaretBounds(@NonNull Rect outRect) {
+        if (content.lineCount() == 0 || cursor == null) {
+            outRect.setEmpty();
+            return;
+        }
+        int pad = Math.max(2, Math.round(2f * density));
+        float cx = getPaddingLeft() + visualLayoutEngine.getCursorX(cursor.line, cursor.column);
+        int vRow = visualLayoutEngine.absoluteVisualRow(cursor.line, cursor.column);
+        int cyTop = getPaddingTop() + vRow * lineHeightPx;
+        int cyBottom = cyTop + lineHeightPx;
+        int left = Math.round(cx) - pad;
+        int right = Math.round(cx) + pad;
+        outRect.set(left, cyTop - pad, right, cyBottom + pad);
+    }
+
+    private void invalidateCaretRect() {
+        computeCaretBounds(dirtyCaretRect);
+        if (!lastCaretRect.isEmpty()) {
+            if (dirtyCaretRect.isEmpty()) {
+                dirtyCaretRect.set(lastCaretRect);
+            } else {
+                dirtyCaretRect.union(lastCaretRect);
+            }
+        }
+        computeCaretBounds(lastCaretRect);
+        if (!dirtyCaretRect.isEmpty()) {
+            super.invalidate(dirtyCaretRect);
+        }
+    }
     @Override public void setLongestLineLength(int longest) { longestLineLength = longest; }
     @Override public void updateLongestLine(int line) { int len = content.lineLength(line); if (len > longestLineLength) longestLineLength = len; }
     @Override public void setLongestLineDirty(boolean dirty) { longestLineDirty = dirty; }

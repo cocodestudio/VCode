@@ -21,13 +21,16 @@ public final class AndroidKeyInputMapper {
         if (event == null) {
             return null;
         }
+        boolean rightAlt = (event.getMetaState() & KeyEvent.META_ALT_RIGHT_ON) != 0;
         return new KeyInput(
                 event.getKeyCode(),
                 event.getAction() == KeyEvent.ACTION_DOWN,
                 event.isCtrlPressed(),
                 event.isAltPressed(),
                 event.isShiftPressed(),
-                event.isMetaPressed()
+                event.isMetaPressed(),
+                rightAlt,
+                event.getUnicodeChar()
         );
     }
 

@@ -71,23 +71,23 @@ public final class EditorEditCommands {
 
     public boolean executeEditorCommand(@NonNull KeyCommand cmd) {
         switch (cmd) {
-            case UNDO: undo(); return true;
-            case REDO: redo(); return true;
             case SELECT_ALL: host.selectAll(); return true;
-            case CUT: executeCut(); return true;
             case COPY: executeCopy(); return true;
-            case PASTE: paste(); return true;
-            case DUPLICATE_LINE: duplicateLine(); return true;
-            case DELETE_LINE: deleteLine(); return true;
-            case MOVE_LINE_UP: moveLine(true); return true;
-            case MOVE_LINE_DOWN: moveLine(false); return true;
-            case COPY_LINE_UP: copyLine(true); return true;
-            case COPY_LINE_DOWN: copyLine(false); return true;
-            case TOGGLE_COMMENT: toggleComment(); return true;
-            case INDENT: indent(); return true;
-            case OUTDENT: outdent(); return true;
-            case INSERT_LINE_BELOW: insertLineBelow(); return true;
-            case INSERT_LINE_ABOVE: insertLineAbove(); return true;
+            case UNDO: if (state.getConfig().readOnly) return true; undo(); return true;
+            case REDO: if (state.getConfig().readOnly) return true; redo(); return true;
+            case CUT: if (state.getConfig().readOnly) return true; executeCut(); return true;
+            case PASTE: if (state.getConfig().readOnly) return true; paste(); return true;
+            case DUPLICATE_LINE: if (state.getConfig().readOnly) return true; duplicateLine(); return true;
+            case DELETE_LINE: if (state.getConfig().readOnly) return true; deleteLine(); return true;
+            case MOVE_LINE_UP: if (state.getConfig().readOnly) return true; moveLine(true); return true;
+            case MOVE_LINE_DOWN: if (state.getConfig().readOnly) return true; moveLine(false); return true;
+            case COPY_LINE_UP: if (state.getConfig().readOnly) return true; copyLine(true); return true;
+            case COPY_LINE_DOWN: if (state.getConfig().readOnly) return true; copyLine(false); return true;
+            case TOGGLE_COMMENT: if (state.getConfig().readOnly) return true; toggleComment(); return true;
+            case INDENT: if (state.getConfig().readOnly) return true; indent(); return true;
+            case OUTDENT: if (state.getConfig().readOnly) return true; outdent(); return true;
+            case INSERT_LINE_BELOW: if (state.getConfig().readOnly) return true; insertLineBelow(); return true;
+            case INSERT_LINE_ABOVE: if (state.getConfig().readOnly) return true; insertLineAbove(); return true;
             case FOLD_INNERMOST: return host.foldInnermostAtCursor();
             case UNFOLD_INNERMOST: return host.unfoldInnermostAtCursor();
             case FOLD_ALL: return host.foldAll();
@@ -105,7 +105,9 @@ public final class EditorEditCommands {
     }
 
     private void performUndoOrRedo(boolean isUndo) {
-        host.flushActiveComposingToUndo(true);
+        if (state.getConfig().readOnly) return;
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         UndoStack undoStack = state.getUndoStack();
         if (isUndo) {
             undoStack.commitPending();
@@ -199,7 +201,7 @@ public final class EditorEditCommands {
     }
 
     public void cutSelection() {
-        if (state.getSelectionAnchor() == null) return;
+        if (state.getConfig().readOnly || state.getSelectionAnchor() == null) return;
         copySelectionToClipboard();
         int start = state.getSelectionStart();
         int end = state.getSelectionEnd();
@@ -234,6 +236,7 @@ public final class EditorEditCommands {
     }
 
     public void paste() {
+        if (state.getConfig().readOnly) return;
         Context ctx = host.getViewContext();
         if (ctx == null) return;
         ClipboardManager clipboard = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -246,14 +249,16 @@ public final class EditorEditCommands {
     }
 
     public void insertText(@Nullable String textToInsert) {
-        if (textToInsert == null || textToInsert.isEmpty()) return;
+        if (state.getConfig().readOnly || textToInsert == null || textToInsert.isEmpty()) return;
         insertOrReplaceSelection(textToInsert, true, true);
     }
 
     public void insertOrReplaceSelection(@NonNull String textToInsert,
                                          boolean dispatchContentChange,
                                          boolean showCursor) {
-        host.flushActiveComposingToUndo(true);
+        if (state.getConfig().readOnly) return;
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         Content content = state.getContent();
         UndoStack undoStack = state.getUndoStack();
 
@@ -337,20 +342,24 @@ public final class EditorEditCommands {
     }
 
     public void wrapSelection(@Nullable String open, @Nullable String close) {
-        if (open == null || close == null) return;
+        if (state.getConfig().readOnly || open == null || close == null) return;
         Content content = state.getContent();
         if (state.getSelectionAnchor() == null || state.getSelectionStart() == state.getSelectionEnd()) {
             insertText(open + close);
             ContentPosition cur = state.getCursor();
             if (cur.column >= close.length()) {
                 host.setCursor(new ContentPosition(cur.line, cur.column - close.length()));
-                host.invalidateView();
+                host.setCursorVisible(true);
                 host.scheduleBlink();
+                host.postEnsureCursorVisible();
+                host.invalidateView();
+                host.notifySelectionChanged();
             }
             return;
         }
 
-        host.flushActiveComposingToUndo(true);
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         int selStart = state.getSelectionStart();
         int selEnd = state.getSelectionEnd();
         String selected;
@@ -398,6 +407,7 @@ public final class EditorEditCommands {
     }
 
     public void duplicateLine() {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         UndoStack undoStack = state.getUndoStack();
         if (state.hasSelection()) {
@@ -441,6 +451,7 @@ public final class EditorEditCommands {
     }
 
     public void deleteLine() {
+        if (state.getConfig().readOnly) return;
         host.executeDeletion(this::deleteLineInternal);
     }
 
@@ -479,6 +490,7 @@ public final class EditorEditCommands {
     }
 
     public void moveLine(boolean up) {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         UndoStack undoStack = state.getUndoStack();
         int[] bounds = resolveSelectedLineRange();
@@ -546,6 +558,7 @@ public final class EditorEditCommands {
     }
 
     public void copyLine(boolean up) {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         UndoStack undoStack = state.getUndoStack();
         int[] bounds = resolveSelectedLineRange();
@@ -590,6 +603,7 @@ public final class EditorEditCommands {
     }
 
     public void insertLineBelow() {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();
         int line = cursor.line;
@@ -605,6 +619,7 @@ public final class EditorEditCommands {
     }
 
     public void insertLineAbove() {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();
         int line = cursor.line;
@@ -619,6 +634,7 @@ public final class EditorEditCommands {
     }
 
     public void indent() {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         UndoStack undoStack = state.getUndoStack();
         ContentPosition cursor = state.getCursor();
@@ -665,6 +681,7 @@ public final class EditorEditCommands {
     }
 
     public void outdent() {
+        if (state.getConfig().readOnly) return;
         Content content = state.getContent();
         UndoStack undoStack = state.getUndoStack();
         ContentPosition cursor = state.getCursor();
@@ -712,6 +729,7 @@ public final class EditorEditCommands {
     }
 
     public void toggleComment() {
+        if (state.getConfig().readOnly) return;
         int[] bounds = resolveSelectedLineRange();
         CommentToggleSupport.CommentResult result = CommentToggleSupport.toggleComment(
                 state.getContent(), state.getUndoStack(), bounds[0], bounds[1],

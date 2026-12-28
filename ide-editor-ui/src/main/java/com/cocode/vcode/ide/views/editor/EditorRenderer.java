@@ -430,11 +430,13 @@ public final class EditorRenderer {
         drawSnippetSessionHighlights(canvas, firstLine, lastLine, paddingLeft, paddingTop);
 
         // 6. Cursor
-        if (isFocused && state.isCursorVisible() && selectionAnchor == null) {
+        if (isFocused && state.isCursorVisible() && selectionAnchor == null && !state.getConfig().readOnly) {
             float cx = paddingLeft + layout.getCursorX(cursor.line, cursor.column);
-            int cursorVisualRow = layout.absoluteVisualRow(cursor.line, cursor.column);
-            float cy = paddingTop + cursorVisualRow * lineHeightPx;
-            canvas.drawLine(cx, cy, cx, cy + lineHeightPx, cursorPaint);
+            if (cx >= paddingLeft) {
+                int cursorVisualRow = layout.absoluteVisualRow(cursor.line, cursor.column);
+                float cy = paddingTop + cursorVisualRow * lineHeightPx;
+                canvas.drawLine(cx, cy, cx, cy + lineHeightPx, cursorPaint);
+            }
         }
 
         // 7. Diagnostic squiggles

@@ -1,11 +1,13 @@
 package com.cocode.vcode.ide.views.editor;
 
 import android.content.Context;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewParent;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.InputMethodManager;
 
 import androidx.annotation.NonNull;
@@ -148,6 +150,10 @@ public final class EditorHostAdapter implements
 
     private final EditorState state;
     private final Callbacks cb;
+    private boolean cursorUpdatesMonitorEnabled = false;
+    private final int[] screenLocScratch = new int[2];
+    private final Matrix cursorAnchorMatrix = new Matrix();
+    private final CursorAnchorInfo.Builder cursorAnchorBuilder = new CursorAnchorInfo.Builder();
 
     public EditorHostAdapter(@NonNull EditorState state, @NonNull Callbacks cb) {
         this.state = state;
@@ -232,7 +238,7 @@ public final class EditorHostAdapter implements
         if (parent != null) parent.requestDisallowInterceptTouchEvent(disallow);
     }
 
-    @Override public void flushActiveComposingToUndo() { flushActiveComposingToUndo(true); }
+    @Override public void flushActiveComposingToUndo() { flushActiveComposingToUndo(false); }
 
     @Override public void flushActiveComposingToUndo(boolean syncIme) {
         EditorSnippetCoordinator sc = cb.getSnippetCoordinator();
@@ -389,6 +395,71 @@ public final class EditorHostAdapter implements
     @Override public void postEnsureCursorVisible() { cb.asView().post(cb::ensureCursorVisible); }
     @Override public void notifySelectionChanged() { cb.notifySelectionChanged(); }
 
+    @Override public boolean isReadOnly() { return state.getConfig().readOnly; }
+
+    @Override public void insertTypedText(@NonNull String text) {
+        if (state.getConfig().readOnly) return;
+        EditorInputController ic = cb.getInputController();
+        if (ic == null) return;
+        CodeInputConnection temp = new CodeInputConnection(cb.asView(), ic);
+        temp.commitText(text, 1);
+    }
+
+    @Override public void setCursorUpdatesMonitorEnabled(boolean enabled) {
+        this.cursorUpdatesMonitorEnabled = enabled;
+    }
+
+    @Override public void emitCursorAnchorInfo() {
+        emitCursorAnchorInfoIfActive();
+    }
+
+    public void emitCursorAnchorInfoIfMonitored() {
+        if (cursorUpdatesMonitorEnabled) {
+            emitCursorAnchorInfoIfActive();
+        }
+    }
+
+    private void emitCursorAnchorInfoIfActive() {
+        Context ctx = cb.getViewContext();
+        InputMethodManager imm = ctx != null
+                ? (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE) : null;
+        View view = cb.asView();
+        if (imm == null || !imm.isActive(view)) {
+            return;
+        }
+        VisualLayoutEngine vle = cb.getVisualLayoutEngine();
+        if (vle == null) {
+            return;
+        }
+        ContentPosition cursor = state.getCursor();
+        int selStart = cb.getSelectionStart();
+        int selEnd = cb.getSelectionEnd();
+        int compStart = cb.getComposingStart();
+        int compEnd = cb.getComposingEnd();
+
+        cursorAnchorBuilder.reset();
+        cursorAnchorBuilder.setSelectionRange(selStart, selEnd);
+        if (compStart >= 0 && compEnd >= compStart && compEnd <= state.getContent().totalLength()) {
+            cursorAnchorBuilder.setComposingText(compStart, state.getContent().getSubstring(compStart, compEnd));
+        }
+
+        view.getLocationOnScreen(screenLocScratch);
+        cursorAnchorMatrix.reset();
+        cursorAnchorMatrix.setTranslate(screenLocScratch[0] - cb.getScrollXPx(), screenLocScratch[1] - cb.getScrollYPx());
+        cursorAnchorBuilder.setMatrix(cursorAnchorMatrix);
+
+        float cx = cb.getPaddingLeftPx() + vle.getCursorX(cursor.line, cursor.column);
+        int vRow = vle.absoluteVisualRow(cursor.line, cursor.column);
+        int lineH = vle.getLineHeightPx();
+        float topY = cb.getPaddingTopPx() + vRow * lineH;
+        float bottomY = topY + lineH;
+        float baselineY = bottomY - (lineH * 0.2f);
+        int flags = CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION;
+        cursorAnchorBuilder.setInsertionMarkerLocation(cx, topY, baselineY, bottomY, flags);
+
+        imm.updateCursorAnchorInfo(view, cursorAnchorBuilder.build());
+    }
+
     public void handleSelectionChanged(@NonNull View view,
                                        @Nullable Runnable cursorIdleRunnable,
                                        long cursorIdleDelayMs,
@@ -396,11 +467,11 @@ public final class EditorHostAdapter implements
                                        boolean hasSelection,
                                        int selStart, int selEnd,
                                        int composingStart, int composingEnd) {
-        cb.setCursorVisible(true);
+        cb.setCursorVisible(!state.getConfig().readOnly);
         cb.scheduleBlink();
         EditorInputController ic = cb.getInputController();
         boolean fromIme = ic != null && ic.isSettingSelectionFromIme();
-        if (!fromIme || !hasSelection) cb.onSelectionChangedExplicit(hasSelection);
+        cb.onSelectionChangedExplicit(hasSelection);
         EditorSnippetCoordinator sc = cb.getSnippetCoordinator();
         if (sc != null) sc.onCursorChangedExternally();
         if (navToolbarView != null && navToolbarView.getVisibility() == View.VISIBLE) {
@@ -410,13 +481,14 @@ public final class EditorHostAdapter implements
             cb.removeUiCallbacks(cursorIdleRunnable);
             if (!hasSelection) cb.postDelayedToUi(cursorIdleRunnable, cursorIdleDelayMs);
         }
-        if (ic != null) ic.rescheduleBracketMatch(80L);
+        if (ic != null && !ic.isKeyRepeatInProgress()) ic.rescheduleBracketMatch(80L);
         Context ctx = cb.getViewContext();
         InputMethodManager imm = ctx != null
                 ? (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE) : null;
         if (imm != null && imm.isActive(view) && !fromIme) {
             imm.updateSelection(view, selStart, selEnd, composingStart, composingEnd);
         }
+        emitCursorAnchorInfoIfMonitored();
     }
 
     public void onSelectionChangedExplicit(boolean hasSel) { cb.onSelectionChangedExplicit(hasSel); }

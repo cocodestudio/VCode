@@ -96,6 +96,7 @@ public final class EditorState {
     @Nullable
     private ContentPosition selectionAnchor = null;
     private boolean cursorVisible = true;
+    private float preferredVisualX = -1f;
 
     @Nullable
     private SnippetSession activeSnippetSession = null;
@@ -175,6 +176,18 @@ public final class EditorState {
 
     public void setCursorVisible(boolean cursorVisible) {
         this.cursorVisible = cursorVisible;
+    }
+
+    public float getPreferredVisualX() {
+        return preferredVisualX;
+    }
+
+    public void setPreferredVisualX(float preferredVisualX) {
+        this.preferredVisualX = preferredVisualX;
+    }
+
+    public void clearPreferredVisualX() {
+        this.preferredVisualX = -1f;
     }
 
     @Nullable

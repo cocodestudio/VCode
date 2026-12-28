@@ -5,6 +5,7 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.editor.text.TextBoundaries;
 
 /**
  * Coordinates caret movement, word/line/document/page traversal, selection updates, and scroll-to
@@ -23,6 +24,7 @@ public final class EditorNavigationController {
         int getPaddingRightPx();
         int getPaddingBottomPx();
         void flushActiveComposingToUndo();
+        default void flushActiveComposingToUndo(boolean syncIme) { flushActiveComposingToUndo(); }
         void setCursor(@NonNull ContentPosition cursor);
         void setSelectionAnchor(@Nullable ContentPosition anchor);
         void setCursorVisible(boolean visible);
@@ -48,11 +50,22 @@ public final class EditorNavigationController {
     }
 
     public void setCursorPosition(int line, int col, boolean select) {
-        host.flushActiveComposingToUndo();
+        setCursorPositionInternal(line, col, select, true);
+    }
+
+    private void setCursorPositionInternal(int line, int col, boolean select, boolean clearPreferredX) {
+        host.flushActiveComposingToUndo(false);
+        if (clearPreferredX) {
+            state.clearPreferredVisualX();
+        }
         Content content = state.getContent();
         if (content.lineCount() == 0) return;
         int safeLine = Math.max(0, Math.min(line, content.lineCount() - 1));
-        int safeCol = Math.max(0, Math.min(col, content.lineLength(safeLine)));
+        int lineLen = content.lineLength(safeLine);
+        int clampedCol = Math.max(0, Math.min(col, lineLen));
+        int safeCol = lineLen > 0
+                ? TextBoundaries.snapBoundary(content.getLineCopy(safeLine), clampedCol, false)
+                : 0;
         ContentPosition newPos = new ContentPosition(safeLine, safeCol);
 
         if (select) {
@@ -65,7 +78,7 @@ public final class EditorNavigationController {
             host.setCursor(newPos);
         }
 
-        host.setCursorVisible(true);
+        host.setCursorVisible(!state.getConfig().readOnly);
         host.scheduleBlink();
         host.postEnsureCursorVisible();
         host.invalidateView();
@@ -73,7 +86,8 @@ public final class EditorNavigationController {
     }
 
     public void moveCursorHorizontal(boolean right, boolean select) {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         ContentPosition cursor = state.getCursor();
         ContentPosition selectionAnchor = state.getSelectionAnchor();
         if (!select && state.hasSelection() && selectionAnchor != null) {
@@ -84,8 +98,10 @@ public final class EditorNavigationController {
         Content content = state.getContent();
         int lineCount = content.lineCount();
         if (right) {
-            if (cursor.column < content.lineLength(cursor.line)) {
-                setCursorPosition(cursor.line, cursor.column + 1, select);
+            int lineLen = content.lineLength(cursor.line);
+            if (cursor.column < lineLen) {
+                int nextCol = TextBoundaries.stepRight(content.getLineCopy(cursor.line), cursor.column);
+                setCursorPosition(cursor.line, nextCol, select);
             } else {
                 int nextLine = cursor.line + 1;
                 while (nextLine < lineCount && state.isLineInsideCollapsedBlock(nextLine)) {
@@ -97,7 +113,8 @@ public final class EditorNavigationController {
             }
         } else {
             if (cursor.column > 0) {
-                setCursorPosition(cursor.line, cursor.column - 1, select);
+                int prevCol = TextBoundaries.stepLeft(content.getLineCopy(cursor.line), cursor.column);
+                setCursorPosition(cursor.line, prevCol, select);
             } else {
                 int prevLine = cursor.line - 1;
                 while (prevLine > 0 && state.isLineInsideCollapsedBlock(prevLine)) {
@@ -111,13 +128,19 @@ public final class EditorNavigationController {
     }
 
     public void moveCursorVertical(boolean up, boolean select) {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
         ContentPosition cursor = state.getCursor();
         ContentPosition selectionAnchor = state.getSelectionAnchor();
         if (!select && state.hasSelection() && selectionAnchor != null) {
             collapseToCursor(up ? ContentPosition.min(cursor, selectionAnchor)
                     : ContentPosition.max(cursor, selectionAnchor));
             return;
+        }
+
+        float preferredX = state.getPreferredVisualX();
+        if (preferredX < 0f) {
+            preferredX = layout.getCursorX(cursor.line, cursor.column);
+            state.setPreferredVisualX(preferredX);
         }
 
         Content content = state.getContent();
@@ -127,7 +150,8 @@ public final class EditorNavigationController {
                 targetLine = up ? targetLine - 1 : targetLine + 1;
             }
             if (targetLine >= 0 && targetLine < content.lineCount()) {
-                setCursorPosition(targetLine, Math.min(cursor.column, content.lineLength(targetLine)), select);
+                int targetCol = resolveColumnForVisualX(targetLine, 0, content.lineLength(targetLine), preferredX);
+                setCursorPositionInternal(targetLine, targetCol, select, false);
             }
             return;
         }
@@ -135,7 +159,7 @@ public final class EditorNavigationController {
         int curVisRow = layout.absoluteVisualRow(cursor.line, cursor.column);
         int targetVisRow = up ? curVisRow - 1 : curVisRow + 1;
         if (targetVisRow >= 0 && targetVisRow < layout.getTotalVisualRows()) {
-            moveCursorToVisualRow(targetVisRow, cursor, select);
+            moveCursorToVisualRowWithPreferredX(targetVisRow, preferredX, select);
         }
     }
 
@@ -155,15 +179,8 @@ public final class EditorNavigationController {
                 }
                 return nextLine < lineCount ? new ContentPosition(nextLine, 0) : from;
             }
-            while (col < lineLen && Character.isWhitespace(content.charAt(line, col))) col++;
-            if (col >= lineLen) return new ContentPosition(line, lineLen);
-            boolean isWord = isWordChar(content.charAt(line, col));
-            while (col < lineLen) {
-                char ch = content.charAt(line, col);
-                if (Character.isWhitespace(ch) || isWordChar(ch) != isWord) break;
-                col++;
-            }
-            return new ContentPosition(line, col);
+            int nextCol = TextBoundaries.findNextWordBoundary(content.getLineCopy(line), col);
+            return new ContentPosition(line, nextCol);
         }
 
         if (col <= 0) {
@@ -175,19 +192,13 @@ public final class EditorNavigationController {
                     ? new ContentPosition(prevLine, content.lineLength(prevLine))
                     : from;
         }
-        while (col > 0 && Character.isWhitespace(content.charAt(line, col - 1))) col--;
-        if (col <= 0) return new ContentPosition(line, 0);
-        boolean isWord = isWordChar(content.charAt(line, col - 1));
-        while (col > 0) {
-            char ch = content.charAt(line, col - 1);
-            if (Character.isWhitespace(ch) || isWordChar(ch) != isWord) break;
-            col--;
-        }
-        return new ContentPosition(line, col);
+        int prevCol = TextBoundaries.findPreviousWordBoundary(content.getLineCopy(line), col);
+        return new ContentPosition(line, prevCol);
     }
 
     public void moveCursorWord(boolean forward, boolean select) {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         ContentPosition cursor = state.getCursor();
         ContentPosition selectionAnchor = state.getSelectionAnchor();
         if (!select && state.hasSelection() && selectionAnchor != null) {
@@ -200,6 +211,7 @@ public final class EditorNavigationController {
     }
 
     public void moveCursorLineBoundary(boolean toStart, boolean select) {
+        state.clearPreferredVisualX();
         ContentPosition cursor = state.getCursor();
         Content content = state.getContent();
         if (toStart) {
@@ -216,6 +228,7 @@ public final class EditorNavigationController {
     }
 
     public void moveCursorDocumentBoundary(boolean toStart, boolean select) {
+        state.clearPreferredVisualX();
         if (toStart) {
             setCursorPosition(0, 0, select);
         } else {
@@ -228,6 +241,11 @@ public final class EditorNavigationController {
     public void moveCursorPage(boolean up, boolean select) {
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();
+        float preferredX = state.getPreferredVisualX();
+        if (preferredX < 0f) {
+            preferredX = layout.getCursorX(cursor.line, cursor.column);
+            state.setPreferredVisualX(preferredX);
+        }
         int innerH = host.getViewHeight() - host.getPaddingTopPx() - host.getPaddingBottomPx();
         int linesPerPage = Math.max(1, innerH / Math.max(1, layout.getLineHeightPx()));
         if (!state.getConfig().wordWrap) {
@@ -246,23 +264,27 @@ public final class EditorNavigationController {
             if (targetLine < 0) {
                 targetLine = 0;
             }
-            setCursorPosition(targetLine, Math.min(cursor.column, content.lineLength(targetLine)), select);
+            int targetCol = resolveColumnForVisualX(targetLine, 0, content.lineLength(targetLine), preferredX);
+            setCursorPositionInternal(targetLine, targetCol, select, false);
             return;
         }
         int curVisRow = layout.absoluteVisualRow(cursor.line, cursor.column);
         int targetVisRow = up ? Math.max(0, curVisRow - linesPerPage)
                 : Math.min(layout.getTotalVisualRows() - 1, curVisRow + linesPerPage);
-        moveCursorToVisualRow(targetVisRow, cursor, select);
+        moveCursorToVisualRowWithPreferredX(targetVisRow, preferredX, select);
     }
 
     public void setSelection(int index) {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         Content content = state.getContent();
         ContentPosition pos = content.positionAt(Math.max(0, Math.min(index, content.totalLength())));
+        int safeCol = TextBoundaries.snapBoundary(content.getLineCopy(pos.line), pos.column, false);
+        pos = new ContentPosition(pos.line, safeCol);
         host.unfoldRangesContaining(pos.line);
         host.setCursor(pos);
         host.setSelectionAnchor(null);
-        host.setCursorVisible(true);
+        host.setCursorVisible(!state.getConfig().readOnly);
         host.scheduleBlink();
         host.postEnsureCursorVisible();
         host.invalidateView();
@@ -270,17 +292,21 @@ public final class EditorNavigationController {
     }
 
     public void setSelection(int start, int end) {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         Content content = state.getContent();
         int total = content.totalLength();
         if (start == end) {
             ContentPosition pos = content.positionAt(Math.max(0, Math.min(start, total)));
+            pos = new ContentPosition(pos.line, TextBoundaries.snapBoundary(content.getLineCopy(pos.line), pos.column, false));
             host.unfoldRangesContaining(pos.line);
             host.setSelectionAnchor(null);
             host.setCursor(pos);
         } else {
             ContentPosition startPos = content.positionAt(Math.max(0, Math.min(start, total)));
             ContentPosition endPos = content.positionAt(Math.max(0, Math.min(end, total)));
+            startPos = new ContentPosition(startPos.line, TextBoundaries.snapBoundary(content.getLineCopy(startPos.line), startPos.column, false));
+            endPos = new ContentPosition(endPos.line, TextBoundaries.snapBoundary(content.getLineCopy(endPos.line), endPos.column, true));
             host.unfoldRangesContaining(startPos.line);
             host.unfoldRangesContaining(endPos.line);
             host.setSelectionAnchor(startPos);
@@ -292,7 +318,8 @@ public final class EditorNavigationController {
     }
 
     public void selectAll() {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         host.setSelectionAnchor(ContentPosition.ZERO);
         host.setCursor(state.getContent().positionAt(state.getContent().totalLength()));
         host.invalidateView();
@@ -300,7 +327,8 @@ public final class EditorNavigationController {
     }
 
     public void collapseSelection() {
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         host.setSelectionAnchor(null);
         host.invalidateView();
         host.notifySelectionChanged();
@@ -316,11 +344,15 @@ public final class EditorNavigationController {
     public void goToPosition(int line, int column) {
         Content content = state.getContent();
         if (content.lineCount() == 0) return;
-        host.flushActiveComposingToUndo();
+        host.flushActiveComposingToUndo(false);
+        state.clearPreferredVisualX();
         int targetLine = Math.max(0, Math.min(line - 1, content.lineCount() - 1));
         host.unfoldRangesContaining(targetLine);
         int lineLen = content.lineLength(targetLine);
-        int targetCol = Math.max(0, Math.min(column > 0 ? column - 1 : 0, lineLen));
+        int rawCol = Math.max(0, Math.min(column > 0 ? column - 1 : 0, lineLen));
+        int targetCol = lineLen > 0
+                ? TextBoundaries.snapBoundary(content.getLineCopy(targetLine), rawCol, false)
+                : 0;
         host.setCursor(new ContentPosition(targetLine, targetCol));
         host.setSelectionAnchor(null);
 
@@ -350,26 +382,51 @@ public final class EditorNavigationController {
     }
 
     private void collapseToCursor(@NonNull ContentPosition collapsed) {
+        state.clearPreferredVisualX();
         host.setCursor(collapsed);
         host.setSelectionAnchor(null);
-        host.setCursorVisible(true);
+        host.setCursorVisible(!state.getConfig().readOnly);
         host.scheduleBlink();
         host.postEnsureCursorVisible();
         host.invalidateView();
         host.notifySelectionChanged();
     }
 
-    private void moveCursorToVisualRow(int targetVisRow, @NonNull ContentPosition cursor, boolean select) {
+    private void moveCursorToVisualRowWithPreferredX(int targetVisRow, float preferredX, boolean select) {
         int targetLine = layout.visualRowToLogicalLine(targetVisRow);
         int targetSubRow = targetVisRow - layout.visualRowOf(targetLine);
-        int colOffset = layout.getSubRowStart(targetLine, targetSubRow);
+        int colStart = layout.getSubRowStart(targetLine, targetSubRow);
         int colEnd = layout.getSubRowEnd(targetLine, targetSubRow);
-        int subRowLen = Math.max(0, colEnd - colOffset);
-        int colInSub = layout.colInSubRow(cursor.line, cursor.column);
-        setCursorPosition(targetLine, colOffset + Math.min(colInSub, subRowLen), select);
+        int targetCol = resolveColumnForVisualX(targetLine, colStart, colEnd, preferredX);
+        setCursorPositionInternal(targetLine, targetCol, select, false);
     }
 
-    private static boolean isWordChar(char ch) {
-        return Character.isLetterOrDigit(ch) || ch == '_' || ch == '$';
+    private int resolveColumnForVisualX(int line, int colStart, int colEnd, float targetX) {
+        if (colEnd <= colStart || targetX <= 0f) {
+            return colStart;
+        }
+        String lineText = state.getContent().getLineCopy(line);
+        int bestCol = colStart;
+        float bestDist = Float.MAX_VALUE;
+        int col = colStart;
+        int sr = state.getConfig().wordWrap ? layout.visualSubRow(line, colStart) : 0;
+        while (col <= colEnd) {
+            float x = layout.getSubRowCursorX(line, sr, col);
+            float dist = Math.abs(x - targetX);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestCol = col;
+            } else if (x > targetX) {
+                break;
+            }
+            if (col == colEnd) {
+                break;
+            }
+            col = TextBoundaries.stepRight(lineText, col);
+            if (col > colEnd) {
+                col = colEnd;
+            }
+        }
+        return TextBoundaries.snapBoundary(lineText, bestCol, false);
     }
 }
