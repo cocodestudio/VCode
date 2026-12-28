@@ -37,6 +37,8 @@ public class QuickSymbolBar extends LinearLayout {
     private final List<View> customChipViews = new ArrayList<>();
 
     private LinearLayout layoutKeysContainer;
+    @Nullable
+    private View tabKeyView;
     private WeakReference<CodeEditText> activeEditorRef;
 
     public QuickSymbolBar(@NonNull Context context) {
@@ -63,6 +65,7 @@ public class QuickSymbolBar extends LinearLayout {
 
     private void populateSymbolKeys(Context context) {
         layoutKeysContainer.removeAllViews();
+        tabKeyView = null;
         FontManager fm = FontManager.getInstance();
 
         int heightPx = ViewDisplayUtils.dpToPx(context, 28);
@@ -95,6 +98,9 @@ public class QuickSymbolBar extends LinearLayout {
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                 onSymbolClicked(sym);
             });
+            if (isTextLabel && tabKeyView == null) {
+                tabKeyView = keyView;
+            }
             layoutKeysContainer.addView(keyView);
         }
 
@@ -203,6 +209,14 @@ public class QuickSymbolBar extends LinearLayout {
      */
     public List<String> getSymbols() {
         return new ArrayList<>(currentSymbols);
+    }
+
+    /**
+     * Returns the rendered {@code Tab} keycap view when present in the current symbol list.
+     */
+    @Nullable
+    public View getTabKeyView() {
+        return tabKeyView;
     }
 
     /**

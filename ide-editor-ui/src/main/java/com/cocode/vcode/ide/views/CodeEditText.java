@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
@@ -934,6 +935,77 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     public void cancelSnippetSession() { snippetCoordinator.cancelSnippetSession(); }
     public void startSnippetSession(@NonNull ParsedSnippet s, int off) { syncCursorToState(); snippetCoordinator.startSnippetSession(s, off); }
     public void startSnippetSession(@NonNull SnippetSession s) { syncCursorToState(); snippetCoordinator.startSnippetSession(s); }
+
+    public void setOnSnippetSessionStateListener(@Nullable EditorSnippetCoordinator.SessionStateListener listener) {
+        snippetCoordinator.setSessionStateListener(listener);
+    }
+
+    /**
+     * Returns the active snippet placeholder's bounding box in screen-space coordinates
+     * ({@code getLocationOnScreen} origin) for overlay spotlights, or {@code null} when no
+     * snippet session is active or the view is not laid out.
+     */
+    @Nullable
+    public RectF getActiveSnippetPlaceholderScreenRect() {
+        SnippetSession session = state.getActiveSnippetSession();
+        if (session == null || !session.isActive() || !isAttachedToWindow() || getWidth() <= 0 || getHeight() <= 0) {
+            return null;
+        }
+        SnippetSession.TabstopGroup activeGroup = session.getActiveGroup();
+        if (activeGroup == null) {
+            return null;
+        }
+        SnippetSession.TextRange primary = activeGroup.getPrimaryRange();
+        int total = state.getContent().totalLength();
+        int start = Math.max(0, Math.min(primary.getStart(), total));
+        int end = Math.max(start, Math.min(primary.getEnd(), total));
+
+        int[] startWin = getCursorScreenCoords(start);
+        int[] endWin = getCursorScreenCoords(end);
+        int[] winLoc = new int[2];
+        int[] screenLoc = new int[2];
+        getLocationInWindow(winLoc);
+        getLocationOnScreen(screenLoc);
+        int dx = screenLoc[0] - winLoc[0];
+        int dy = screenLoc[1] - winLoc[1];
+
+        float density = getResources().getDisplayMetrics().density;
+        float padH = 3f * density;
+        float padV = 2f * density;
+        float minWidth = 24f * density;
+
+        float viewLeft = screenLoc[0];
+        float viewTop = screenLoc[1];
+        float viewRight = viewLeft + getWidth();
+        float viewBottom = viewTop + getHeight();
+
+        float left = startWin[0] + dx;
+        float top = startWin[1] + dy;
+        float bottom = startWin[2] + dy;
+        float right = endWin[1] > startWin[1]
+                ? viewRight - padH
+                : endWin[0] + dx;
+
+        if (right < left) {
+            float tmp = left;
+            left = right;
+            right = tmp;
+        }
+        if (right - left < minWidth) {
+            float cx = (left + right) * 0.5f;
+            left = cx - minWidth * 0.5f;
+            right = cx + minWidth * 0.5f;
+        }
+
+        left = Math.max(viewLeft, left - padH);
+        top = Math.max(viewTop, top - padV);
+        right = Math.min(viewRight, right + padH);
+        bottom = Math.min(viewBottom, bottom + padV);
+        if (right <= left || bottom <= top) {
+            return null;
+        }
+        return new RectF(left, top, right, bottom);
+    }
     boolean flushActiveComposingToUndo() { return flushActiveComposingToUndo(true); }
     boolean flushActiveComposingToUndo(boolean syncIme) {
         syncCursorToState();

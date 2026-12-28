@@ -76,8 +76,14 @@ public final class EditorSnippetCoordinator {
         }
     }
 
+    public interface SessionStateListener {
+        void onSnippetSessionStateChanged(boolean active);
+    }
+
     private final EditorState state;
     private final Host host;
+    @Nullable
+    private SessionStateListener sessionStateListener;
 
     private int composingStart = -1;
     private int composingEnd = -1;
@@ -161,6 +167,10 @@ public final class EditorSnippetCoordinator {
             this.composingStart = legacyStart;
             this.composingEnd = legacyEnd;
         }
+    }
+
+    public void setSessionStateListener(@Nullable SessionStateListener listener) {
+        this.sessionStateListener = listener;
     }
 
     public boolean hasActiveSnippetSession() {
@@ -506,6 +516,7 @@ public final class EditorSnippetCoordinator {
                     host.setSelection(exitOffset);
                 }
                 state.setActiveSnippetSession(null);
+                notifySessionStateChanged(false);
             }
         } finally {
             state.setNavigatingSnippetTabstop(false);
@@ -538,6 +549,7 @@ public final class EditorSnippetCoordinator {
         if (session != null) {
             session.cancel();
             state.setActiveSnippetSession(null);
+            notifySessionStateChanged(false);
             host.invalidateView();
         }
     }
@@ -633,6 +645,7 @@ public final class EditorSnippetCoordinator {
                 if (state.getActiveSnippetSession() == session) {
                     state.setActiveSnippetSession(null);
                     host.dismissAutoCompletePopup();
+                    notifySessionStateChanged(false);
                 }
                 host.invalidateView();
             }
@@ -690,12 +703,20 @@ public final class EditorSnippetCoordinator {
             if (activeGroup != null) {
                 activateTabstopGroup(activeGroup);
             }
+            notifySessionStateChanged(true);
         } else {
             host.dismissAutoCompletePopup();
             host.setSelection(session.getFinalCursorOffset());
         }
         host.scheduleHighlight();
         host.invalidateView();
+    }
+
+    private void notifySessionStateChanged(boolean active) {
+        SessionStateListener listener = sessionStateListener;
+        if (listener != null) {
+            listener.onSnippetSessionStateChanged(active);
+        }
     }
 
     @NonNull

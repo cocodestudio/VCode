@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.ui.tour
 
+import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
@@ -15,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -193,6 +195,129 @@ class TourFoundationTest {
         )
         assertFalse(spec.allowTargetClick)
         assertFalse(spec.advanceOnTargetTap)
+    }
+
+    @Test
+    fun tourOptionTracker_normalMode_partialSubsetThenFullSubset_showsOnlyUnseenOptions() {
+        val context = contextWithDebuggableFlag(isDebuggable = true)
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.NORMAL)
+        clearTourOptionsPrefs(context)
+
+        val session = mutableSetOf<String>()
+        TourOptionTracker.markSeen(context, TourKeys.LSP_TOOLBAR, session, listOf("hover"))
+
+        val allOptions = listOf("definition", "references", "rename", "hover")
+        val remaining = TourOptionTracker.filterUnseen(context, TourKeys.LSP_TOOLBAR, session, allOptions) { it }
+        assertEquals(listOf("definition", "references", "rename"), remaining)
+    }
+
+    @Test
+    fun tourOptionTracker_normalMode_disjointSubsets_showsSecondSubset() {
+        val context = contextWithDebuggableFlag(isDebuggable = true)
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.NORMAL)
+        clearTourOptionsPrefs(context)
+
+        val session = mutableSetOf<String>()
+        TourOptionTracker.markSeen(context, TourKeys.LSP_TOOLBAR, session, listOf("definition", "hover"))
+
+        val secondSubset = listOf("references", "rename")
+        val remaining = TourOptionTracker.filterUnseen(context, TourKeys.LSP_TOOLBAR, session, secondSubset) { it }
+        assertEquals(listOf("references", "rename"), remaining)
+    }
+
+    @Test
+    fun tourOptionTracker_normalMode_persistsAcrossFreshSessionSets() {
+        val context = contextWithDebuggableFlag(isDebuggable = true)
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.NORMAL)
+        clearTourOptionsPrefs(context)
+
+        val firstSession = mutableSetOf<String>()
+        TourOptionTracker.markSeen(context, TourKeys.LSP_TOOLBAR, firstSession, listOf("definition", "hover"))
+
+        // Simulate Activity restart with a brand-new empty session set.
+        val restartedSession = mutableSetOf<String>()
+        val allOptions = listOf("definition", "references", "rename", "hover")
+        val remaining = TourOptionTracker.filterUnseen(context, TourKeys.LSP_TOOLBAR, restartedSession, allOptions) { it }
+        assertEquals(listOf("references", "rename"), remaining)
+    }
+
+    @Test
+    fun tourOptionTracker_alwaysShowMode_usesSessionOnlyAndIgnoresPersistedPrefs() {
+        val context = contextWithDebuggableFlag(isDebuggable = true)
+        clearTourOptionsPrefs(context)
+
+        // Persist "definition" in NORMAL mode first.
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.NORMAL)
+        TourOptionTracker.markSeen(context, TourKeys.LSP_TOOLBAR, mutableSetOf(), listOf("definition"))
+
+        // Switch to ALWAYS_SHOW: fresh session ignores persisted "definition".
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.ALWAYS_SHOW)
+        val debugSession = mutableSetOf<String>()
+        val initial = TourOptionTracker.filterUnseen(
+            context, TourKeys.LSP_TOOLBAR, debugSession, listOf("definition", "hover")
+        ) { it }
+        assertEquals(listOf("definition", "hover"), initial)
+
+        // Same-session dedup prevents replay loops while still revealing newly appearing options.
+        TourOptionTracker.markSeen(context, TourKeys.LSP_TOOLBAR, debugSession, listOf("hover"))
+        val richer = TourOptionTracker.filterUnseen(
+            context, TourKeys.LSP_TOOLBAR, debugSession, listOf("definition", "references", "rename", "hover")
+        ) { it }
+        assertEquals(listOf("definition", "references", "rename"), richer)
+
+        // Reopening Activity in ALWAYS_SHOW (fresh session set) replays everything cleanly.
+        val freshDebugSession = mutableSetOf<String>()
+        val afterReopen = TourOptionTracker.filterUnseen(
+            context, TourKeys.LSP_TOOLBAR, freshDebugSession, listOf("definition", "hover")
+        ) { it }
+        assertEquals(listOf("definition", "hover"), afterReopen)
+    }
+
+    @Test
+    fun hasUnseenSteps_respectsAlwaysShowAndPersistedFocoraProgress() {
+        val context = contextWithDebuggableFlag(isDebuggable = true)
+        val focoraPrefs = context.applicationContext
+            .getSharedPreferences("focora_discovery_prefs", Context.MODE_PRIVATE)
+        focoraPrefs.edit().clear().commit()
+
+        // NORMAL mode: unseen initially, false once stepCount persisted.
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.NORMAL)
+        assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
+
+        focoraPrefs.edit()
+            .putBoolean(TourKeys.SELECTION_MORE, true)
+            .putInt("${TourKeys.SELECTION_MORE}_count", 1)
+            .commit()
+        assertFalse(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
+
+        // Appending a second step reports unseen again.
+        assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 2))
+
+        // ALWAYS_SHOW debug mode always reports unseen.
+        TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.ALWAYS_SHOW)
+        assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
+    }
+
+    @Test
+    fun dismissImeAndRun_runsImmediatelyWhenImeHiddenAndCancelIsSafe() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val coordinator = TourCoordinator(activity)
+        var ran = false
+
+        val cancel = coordinator.dismissImeAndRun(500L) {
+            ran = true
+        }
+        assertTrue("Expected immediate execution when IME is hidden", ran)
+        // Invoking cancel handle after completion must be a safe no-op.
+        cancel.run()
+    }
+
+    private fun clearTourOptionsPrefs(context: Context) {
+        context.applicationContext
+            .getSharedPreferences("vcode_tour_options", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
     }
 
     private fun contextWithDebuggableFlag(isDebuggable: Boolean): Context {

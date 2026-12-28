@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.tour
 
 import android.app.Activity
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,10 +9,12 @@ import android.graphics.RectF
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import com.cocode.focora.Focora
@@ -126,11 +129,15 @@ class TourCoordinator @JvmOverloads constructor(
 
     private var activeTour: Focora? = null
     private var activeOnFinished: (() -> Unit)? = null
+    private var activeOnConcluded: ((Boolean, Int) -> Unit)? = null
+    private var activeMaxShownStepIndex: Int = -1
+    private var forcedDismissal: Boolean = false
     private var touchShieldView: View? = null
     private var mirrorImageView: ImageView? = null
     private var mirrorBitmap: Bitmap? = null
     private var activePopupMirror: PopupMirrorSpec? = null
     private var activeStepAllowFlags: List<Boolean> = emptyList()
+    private var activeImeWaitCancel: Runnable? = null
 
     fun isShowing(): Boolean = activeTour?.isRunning == true
 
@@ -143,7 +150,9 @@ class TourCoordinator @JvmOverloads constructor(
         isExternalSingleFile: Boolean = false,
         onBeforeStart: (() -> Unit)? = null,
         onFinished: (() -> Unit)? = null,
-        popupMirror: PopupMirrorSpec? = null
+        popupMirror: PopupMirrorSpec? = null,
+        forceResetFocoraCount: Boolean = false,
+        onTourConcluded: ((completedOrSkipped: Boolean, maxShownStepIndex: Int) -> Unit)? = null
     ): Boolean {
         if (activity.isFinishing || activity.isDestroyed) {
             return false
@@ -169,25 +178,38 @@ class TourCoordinator @JvmOverloads constructor(
         activeStepAllowFlags = resolvedEntries.map { it.second }
 
         val alwaysShow = TourDebugConfig.isAlwaysShowEnabled(activity)
-        if (alwaysShow) {
+        val shouldReset = alwaysShow || forceResetFocoraCount
+        if (shouldReset) {
             Focora.reset(activity, tourKey)
         }
+
+        activeMaxShownStepIndex = -1
+        forcedDismissal = false
 
         val builder = Focora.Builder(activity)
             .tutorialKey(tourKey)
             .showNewStepsOnly(showNewStepsOnly)
-            .resetOnStart(alwaysShow)
+            .resetOnStart(shouldReset)
             .dismissOnBackPress(true)
             .advanceOnTargetTap(false)
             .theme(TourThemeFactory.create(activity, isDarkThemeProvider()))
             .listener(object : FocoraListener.Adapter() {
                 override fun onStepShown(stepIndex: Int, step: FocoraStep) {
+                    if (stepIndex > activeMaxShownStepIndex) {
+                        activeMaxShownStepIndex = stepIndex
+                    }
                     val allowClick = activeStepAllowFlags.getOrNull(stepIndex) ?: false
                     updateTouchShieldBlocking(!allowClick)
                 }
 
+                override fun onSkipped(stepIndex: Int) {
+                    if (stepIndex > activeMaxShownStepIndex) {
+                        activeMaxShownStepIndex = stepIndex
+                    }
+                }
+
                 override fun onCompleted() {
-                    finishActiveTour()
+                    finishActiveTour(completedOrSkipped = !forcedDismissal)
                 }
             })
 
@@ -207,6 +229,7 @@ class TourCoordinator @JvmOverloads constructor(
         val focora = builder.build()
         activeTour = focora
         activeOnFinished = onFinished
+        activeOnConcluded = onTourConcluded
         focora.start()
 
         // Focora returns immediately without running if Smart Step Tracking determines all steps
@@ -216,6 +239,9 @@ class TourCoordinator @JvmOverloads constructor(
             removePopupMirrorAndRestore()
             activeStepAllowFlags = emptyList()
             activeTour = null
+            activeOnConcluded = null
+            activeMaxShownStepIndex = -1
+            forcedDismissal = false
             val rollback = activeOnFinished
             activeOnFinished = null
             rollback?.invoke()
@@ -239,22 +265,115 @@ class TourCoordinator @JvmOverloads constructor(
         return false
     }
 
+    /**
+     * Dismisses the soft keyboard if visible, waits for the IME inset to clear plus a short
+     * layout-settle delay, and invokes [onReady]. Returns a cancel [Runnable] to abort safely
+     * if the target popup hides, the tab switches, or the Activity closes.
+     */
+    @JvmOverloads
+    fun dismissImeAndRun(
+        timeoutMs: Long = 500L,
+        onReady: Runnable
+    ): Runnable {
+        if (activity.isFinishing || activity.isDestroyed) {
+            return Runnable {}
+        }
+        val decorView = activity.window?.decorView ?: return Runnable {}
+        if (!isImeVisible()) {
+            onReady.run()
+            return Runnable {}
+        }
+
+        cancelPendingImeWait()
+
+        var cancelled = false
+        var settled = false
+        var pollRunnable: Runnable? = null
+        var settleRunnable: Runnable? = null
+
+        val cancelHandle = Runnable {
+            if (cancelled) {
+                return@Runnable
+            }
+            cancelled = true
+            pollRunnable?.let(decorView::removeCallbacks)
+            settleRunnable?.let(decorView::removeCallbacks)
+            pollRunnable = null
+            settleRunnable = null
+            activeImeWaitCancel = null
+        }
+
+        activeImeWaitCancel = cancelHandle
+
+        // Hide without clearing editor focus so floating toolbars aren't dismissed by blur.
+        WindowInsetsControllerCompat(activity.window, decorView).hide(WindowInsetsCompat.Type.ime())
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val token = activity.currentFocus?.windowToken ?: decorView.windowToken
+        if (imm != null && token != null) {
+            imm.hideSoftInputFromWindow(token, 0)
+        }
+
+        val deadlineMs = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0L)
+        pollRunnable = object : Runnable {
+            override fun run() {
+                if (cancelled || settled || activity.isFinishing || activity.isDestroyed) {
+                    cancelHandle.run()
+                    return
+                }
+                if (!isImeVisible()) {
+                    settled = true
+                    pollRunnable = null
+                    settleRunnable = Runnable {
+                        settleRunnable = null
+                        if (!cancelled && !activity.isFinishing && !activity.isDestroyed) {
+                            activeImeWaitCancel = null
+                            onReady.run()
+                        }
+                    }
+                    decorView.postDelayed(settleRunnable, IME_SETTLE_DELAY_MS)
+                    return
+                }
+                if (System.currentTimeMillis() >= deadlineMs) {
+                    cancelHandle.run()
+                    return
+                }
+                decorView.postDelayed(this, IME_POLL_INTERVAL_MS)
+            }
+        }
+        decorView.postDelayed(pollRunnable, IME_POLL_INTERVAL_MS)
+        return cancelHandle
+    }
+
+    private fun cancelPendingImeWait() {
+        val cancel = activeImeWaitCancel
+        activeImeWaitCancel = null
+        cancel?.run()
+    }
+
     fun dismissActiveTour() {
+        cancelPendingImeWait()
         val tour = activeTour ?: return
+        forcedDismissal = true
         if (tour.isRunning) {
             tour.dismiss()
         } else {
-            finishActiveTour()
+            finishActiveTour(completedOrSkipped = false)
         }
     }
 
-    private fun finishActiveTour() {
+    private fun finishActiveTour(completedOrSkipped: Boolean) {
         removeTouchShield()
         removePopupMirrorAndRestore()
         activeStepAllowFlags = emptyList()
         activeTour = null
+        val maxShown = activeMaxShownStepIndex
+        activeMaxShownStepIndex = -1
+        forcedDismissal = false
+        val concludedCallback = activeOnConcluded
+        activeOnConcluded = null
         val callback = activeOnFinished
         activeOnFinished = null
+        concludedCallback?.invoke(completedOrSkipped, maxShown)
         callback?.invoke()
     }
 
@@ -418,6 +537,31 @@ class TourCoordinator @JvmOverloads constructor(
     }
 
     companion object {
+        private const val FOCORA_PREFS_NAME = "focora_discovery_prefs"
+        private const val IME_POLL_INTERVAL_MS = 40L
+        private const val IME_SETTLE_DELAY_MS = 60L
+
+        /**
+         * Mirrors Focora `1.0.6`'s Smart Step Tracking check so callers can avoid dismissing
+         * the soft keyboard when a returning release user already saw every step of [tourKey].
+         */
+        @JvmStatic
+        fun hasUnseenSteps(context: Context, tourKey: String, stepCount: Int): Boolean {
+            if (stepCount <= 0) {
+                return false
+            }
+            if (TourDebugConfig.isAlwaysShowEnabled(context)) {
+                return true
+            }
+            val prefs = context.applicationContext
+                .getSharedPreferences(FOCORA_PREFS_NAME, Context.MODE_PRIVATE)
+            val seenSteps = prefs.getInt("${tourKey}_count", 0)
+            if (seenSteps > 0) {
+                return seenSteps < stepCount
+            }
+            return !prefs.getBoolean(tourKey, false)
+        }
+
         /**
          * Converts a window-space [RectF] into `android.R.id.content`-relative coordinates so
          * Focora `1.0.6` virtual targets align properly under edge-to-edge system bar insets.

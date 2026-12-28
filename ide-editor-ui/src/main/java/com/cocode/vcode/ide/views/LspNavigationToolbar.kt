@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.views
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
@@ -62,6 +63,11 @@ open class LspNavigationToolbar {
     private var cachedReferences: List<LspLocation>? = null
     private var cachedRename: List<LspLocation>? = null
     private var cachedHover: Hover? = null
+    private val optionAnchorRects = LinkedHashMap<String, RectF>()
+    private var onTourAvailabilityChanged: ((Boolean) -> Unit)? = null
+    private var tourSuspended = false
+    private var suspendedState: LspNavigationToolbarState? = null
+    private var suspendedOffset = -1
 
     private var probeGeneration = 0
     private var currentOffset = -1
@@ -125,14 +131,20 @@ open class LspNavigationToolbar {
         pw.setOnDismissListener {
             mainHandler.removeCallbacks(forcedExitDismissRunnable)
             logicallyVisible = false
-            currentOffset = -1
+            if (!tourSuspended) {
+                currentOffset = -1
+                optionAnchorRects.clear()
+                clearCachedResults()
+            }
             composeContentWidth = 0
             composeContentHeight = 0
             lastPlacedWidth = 0
             lastPlacedHeight = 0
-            clearCachedResults()
             toolbarState = toolbarState.copy(isVisible = false)
             owner.onDismiss()
+            if (!tourSuspended) {
+                onTourAvailabilityChanged?.invoke(false)
+            }
         }
         this.popupWindow = pw
         return pw
@@ -297,9 +309,12 @@ open class LspNavigationToolbar {
         )
 
         updatePosition()
+        onTourAvailabilityChanged?.invoke(hasDef || hasRef || hasRename || hasHover)
     }
 
     private fun dismissAndClear() {
+        onTourAvailabilityChanged?.invoke(false)
+        optionAnchorRects.clear()
         logicallyVisible = false
         currentOffset = -1
         clearCachedResults()
@@ -330,11 +345,19 @@ open class LspNavigationToolbar {
     }
 
     open fun hide() {
+        if (tourSuspended) {
+            return
+        }
         probeGeneration++
         dismissAndClear()
     }
 
     open fun hideImmediate() {
+        tourSuspended = false
+        suspendedState = null
+        suspendedOffset = -1
+        onTourAvailabilityChanged?.invoke(false)
+        optionAnchorRects.clear()
         probeGeneration++
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
         logicallyVisible = false
@@ -342,6 +365,87 @@ open class LspNavigationToolbar {
         clearCachedResults()
         toolbarState = LspNavigationToolbarState(isVisible = false)
         finalizePopupWindowDismiss()
+    }
+
+    open fun setOnTourAvailabilityChangedListener(listener: ((Boolean) -> Unit)?) {
+        onTourAvailabilityChanged = listener
+    }
+
+    open fun getOptionAnchorBounds(): List<Pair<String, RectF>> {
+        if (!isVisible()) {
+            return emptyList()
+        }
+        val ordered = ArrayList<Pair<String, RectF>>(4)
+        for (key in CANONICAL_ACTION_ORDER) {
+            if (!isActionVisible(key)) continue
+            val rect = optionAnchorRects[key] ?: continue
+            if (!rect.isEmpty) {
+                ordered.add(key to RectF(rect))
+            }
+        }
+        return ordered
+    }
+
+    open fun getPopupContentViewForTour(): View? {
+        if (!isVisible()) {
+            return null
+        }
+        val content = popupWindow?.contentView ?: return null
+        if (!content.isAttachedToWindow || content.width <= 0 || content.height <= 0) {
+            return null
+        }
+        return content
+    }
+
+    /**
+     * Dismisses the real [PopupWindow] while an in-window mirror bitmap represents it beneath
+     * Focora's overlay, preserving cached LSP actions and anchor rects for clean restoration.
+     */
+    open fun suspendForTour() {
+        tourSuspended = true
+        suspendedState = toolbarState
+        suspendedOffset = currentOffset
+        mainHandler.removeCallbacks(forcedExitDismissRunnable)
+        val pw = popupWindow
+        if (pw != null && pw.isShowing) {
+            pw.dismiss()
+        }
+        viewTreeOwner?.onDismiss()
+    }
+
+    /**
+     * Clears suspended state and re-shows the interactive [PopupWindow] if the editor is still
+     * attached with no active selection and matching cached LSP results.
+     */
+    open fun resumeAfterTour() {
+        if (!tourSuspended) {
+            return
+        }
+        val savedState = suspendedState
+        val savedOffset = suspendedOffset
+        tourSuspended = false
+        suspendedState = null
+        suspendedOffset = -1
+        val ed = editor ?: return
+        if (savedState != null && savedOffset >= 0 && ed.isAttachedToWindow && !ed.hasSelection()) {
+            currentOffset = savedOffset
+            logicallyVisible = true
+            toolbarState = savedState.copy(isVisible = true)
+            updatePosition()
+        } else {
+            optionAnchorRects.clear()
+            clearCachedResults()
+            currentOffset = -1
+        }
+    }
+
+    /**
+     * Clears suspended state without re-showing (used on tab switch or Activity teardown).
+     */
+    open fun clearTourSuspend() {
+        tourSuspended = false
+        suspendedState = null
+        suspendedOffset = -1
     }
 
     open fun isVisible(): Boolean = logicallyVisible && (popupWindow?.isShowing == true)
@@ -460,6 +564,14 @@ open class LspNavigationToolbar {
                         state = toolbarState,
                         animationsEnabled = animate,
                         onActionClick = { action -> performAction(action) },
+                        onActionBoundsChanged = { action, left, top, right, bottom ->
+                            optionAnchorRects[action] = RectF(
+                                left.toFloat(),
+                                top.toFloat(),
+                                right.toFloat(),
+                                bottom.toFloat()
+                            )
+                        },
                         onContentSizeChanged = { widthPx, heightPx ->
                             handleComposeSizeChanged(widthPx, heightPx)
                         },
@@ -639,6 +751,7 @@ open class LspNavigationToolbar {
     }
 
     companion object {
+        private val CANONICAL_ACTION_ORDER = listOf("definition", "references", "rename", "hover")
         private const val BUTTON_WIDTH_DP = 42f
         private const val BUTTON_HEIGHT_DP = 38f
         private const val SURFACE_BORDER_TOTAL_DP = 2f

@@ -721,6 +721,17 @@
     <string name="vcode_tour_breadcrumb_desc">Tap any folder, file, or symbol in the trail to jump across your project and outline without opening the File Tree.</string>
     <string name="vcode_tour_selection_more_title">More Code Actions</string>
     <string name="vcode_tour_selection_more_desc">Copy or move lines up and down, toggle comments, or format your selection.</string>
+    <string name="vcode_tour_lsp_definition_title">Go to Definition</string>
+    <string name="vcode_tour_lsp_definition_desc">Jump straight to where this symbol is declared or defined.</string>
+    <string name="vcode_tour_lsp_references_title">Find References</string>
+    <string name="vcode_tour_lsp_references_desc">List every place this symbol is used across your project.</string>
+    <string name="vcode_tour_lsp_rename_title">Rename Symbol</string>
+    <string name="vcode_tour_lsp_rename_desc">Rename this symbol safely across every matching occurrence.</string>
+    <string name="vcode_tour_lsp_hover_title">Documentation</string>
+    <string name="vcode_tour_lsp_hover_desc">View type info, signatures, and documentation for this symbol.</string>
+    <string name="vcode_tour_snippet_tab_title">Jump Between Snippet Stops</string>
+    <string name="vcode_tour_snippet_tab_on_desc">Tap Tab on the Quick Symbol Bar to jump straight to the next placeholder in this snippet.</string>
+    <string name="vcode_tour_snippet_tab_off_desc">Use Tab to jump to the next snippet placeholder. Turn on Quick Symbol Bar in Settings for a one-tap Tab key.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

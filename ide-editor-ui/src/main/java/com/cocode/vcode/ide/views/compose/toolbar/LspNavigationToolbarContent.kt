@@ -18,6 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.editor.ui.R
 import com.cocode.vcode.ide.views.compose.popup.BouncyPopupSurface
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
+import kotlin.math.roundToInt
 
 private val PILL_SHAPE = RoundedCornerShape(999.dp)
 private val BUTTON_WIDTH_DP = 42.dp
@@ -49,10 +53,12 @@ fun LspNavigationToolbarContent(
     state: LspNavigationToolbarState,
     animationsEnabled: Boolean,
     onActionClick: (String) -> Unit,
+    onActionBoundsChanged: ((action: String, left: Int, top: Int, right: Int, bottom: Int) -> Unit)? = null,
     onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null,
     onExitAnimationComplete: () -> Unit = {}
 ) {
     val colors = VCodeTheme.colors
+    val hostView = LocalView.current
     val visibleActions = buildList {
         if (state.showDefinition) {
             add(ToolbarActionSpec("definition", R.drawable.ic_code, R.string.vcode_lsp_go_to_definition))
@@ -96,6 +102,20 @@ fun LspNavigationToolbarContent(
                     modifier = Modifier
                         .size(width = BUTTON_WIDTH_DP, height = BUTTON_HEIGHT_DP)
                         .semantics { contentDescription = description }
+                        .onGloballyPositioned { coords ->
+                            if (onActionBoundsChanged != null) {
+                                val rootBounds = coords.boundsInRoot()
+                                val screenLoc = IntArray(2)
+                                hostView.getLocationOnScreen(screenLoc)
+                                onActionBoundsChanged(
+                                    spec.action,
+                                    screenLoc[0] + rootBounds.left.roundToInt(),
+                                    screenLoc[1] + rootBounds.top.roundToInt(),
+                                    screenLoc[0] + rootBounds.right.roundToInt(),
+                                    screenLoc[1] + rootBounds.bottom.roundToInt()
+                                )
+                            }
+                        }
                         .clickable { onActionClick(spec.action) },
                     contentAlignment = Alignment.Center
                 ) {
