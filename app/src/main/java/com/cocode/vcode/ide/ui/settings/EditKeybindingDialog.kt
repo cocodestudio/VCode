@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,10 +36,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.DialogFragment
 import com.cocode.vcode.ide.R
@@ -225,6 +229,7 @@ private fun EditKeybindingDialogContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp)
         ) {
             Text(
@@ -329,27 +334,122 @@ private fun EditKeybindingDialogContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            EditKeybindingFooter(
+                saveEnabled = recordedStroke != null,
+                onUnbind = onUnbind,
+                onDismiss = onDismiss,
+                onSave = onSave
+            )
+        }
+    }
+}
+
+/**
+ * Balanced 1-row footer (`[ Unbind ]    [ Cancel ] [ Save ]`) when all three buttons fit
+ * naturally, falling back to a symmetrical 2-row layout (`[ Save ]` above 50/50
+ * `[ Unbind ][ Cancel ]`) at larger font scales or narrow widths.
+ */
+@Composable
+private fun EditKeybindingFooter(
+    saveEnabled: Boolean,
+    onUnbind: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit
+) {
+    val colors = VCodeTheme.colors
+    val unbindLabel = stringResource(R.string.vcode_clear_keybinding)
+    val cancelLabel = stringResource(EditorUiR.string.vcode_action_cancel)
+    val saveLabel = stringResource(R.string.vcode_action_save)
+
+    SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { constraints ->
+        val gapPx = 8.dp.roundToPx()
+        val looseConstraints = constraints.copy(minWidth = 0)
+
+        val unbindPlaceable = subcompose("unbind_measure") {
+            VCodeTextButton(
+                text = unbindLabel,
+                onClick = onUnbind,
+                contentColor = colors.accentError
+            )
+        }.first().measure(looseConstraints)
+
+        val cancelPlaceable = subcompose("cancel_measure") {
+            VCodeTextButton(
+                text = cancelLabel,
+                onClick = onDismiss,
+                contentColor = colors.textSecondary
+            )
+        }.first().measure(looseConstraints)
+
+        val savePlaceable = subcompose("save_measure") {
+            VCodePrimaryButton(
+                text = saveLabel,
+                onClick = onSave,
+                enabled = saveEnabled,
+                useTextButtonTypography = true
+            )
+        }.first().measure(looseConstraints)
+
+        val singleRowWidth = unbindPlaceable.width + gapPx + cancelPlaceable.width + gapPx + savePlaceable.width
+        if (singleRowWidth <= constraints.maxWidth) {
+            val rowHeight = maxOf(unbindPlaceable.height, cancelPlaceable.height, savePlaceable.height)
+            layout(constraints.maxWidth, rowHeight) {
+                unbindPlaceable.placeRelative(
+                    x = 0,
+                    y = (rowHeight - unbindPlaceable.height) / 2
+                )
+                val saveX = constraints.maxWidth - savePlaceable.width
+                savePlaceable.placeRelative(
+                    x = saveX,
+                    y = (rowHeight - savePlaceable.height) / 2
+                )
+                cancelPlaceable.placeRelative(
+                    x = saveX - gapPx - cancelPlaceable.width,
+                    y = (rowHeight - cancelPlaceable.height) / 2
+                )
+            }
+        } else {
+            val halfWidth = ((constraints.maxWidth - gapPx) / 2).coerceAtLeast(0)
+            val fullSavePlaceable = subcompose("save_full") {
+                VCodePrimaryButton(
+                    text = saveLabel,
+                    onClick = onSave,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = saveEnabled,
+                    useTextButtonTypography = true
+                )
+            }.first().measure(Constraints.fixedWidth(constraints.maxWidth))
+
+            val halfUnbindPlaceable = subcompose("unbind_half") {
                 VCodeTextButton(
-                    text = stringResource(R.string.vcode_clear_keybinding),
+                    text = unbindLabel,
                     onClick = onUnbind,
+                    modifier = Modifier.fillMaxWidth(),
                     contentColor = colors.accentError
                 )
-                Spacer(modifier = Modifier.weight(1f))
+            }.first().measure(Constraints.fixedWidth(halfWidth))
+
+            val halfCancelPlaceable = subcompose("cancel_half") {
                 VCodeTextButton(
-                    text = stringResource(EditorUiR.string.vcode_action_cancel),
+                    text = cancelLabel,
                     onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
                     contentColor = colors.textSecondary
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                VCodePrimaryButton(
-                    text = stringResource(R.string.vcode_action_save),
-                    onClick = onSave,
-                    enabled = recordedStroke != null,
-                    useTextButtonTypography = true
+            }.first().measure(Constraints.fixedWidth(halfWidth))
+
+            val bottomRowHeight = maxOf(halfUnbindPlaceable.height, halfCancelPlaceable.height)
+            val totalHeight = fullSavePlaceable.height + gapPx + bottomRowHeight
+            layout(constraints.maxWidth, totalHeight) {
+                fullSavePlaceable.placeRelative(x = 0, y = 0)
+                val bottomY = fullSavePlaceable.height + gapPx
+                halfUnbindPlaceable.placeRelative(
+                    x = 0,
+                    y = bottomY + (bottomRowHeight - halfUnbindPlaceable.height) / 2
+                )
+                halfCancelPlaceable.placeRelative(
+                    x = halfWidth + gapPx,
+                    y = bottomY + (bottomRowHeight - halfCancelPlaceable.height) / 2
                 )
             }
         }
