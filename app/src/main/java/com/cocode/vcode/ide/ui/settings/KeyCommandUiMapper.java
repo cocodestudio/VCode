@@ -32,6 +32,8 @@ public final class KeyCommandUiMapper {
             case SHOW_SHORTCUTS: return R.string.vcode_keyboard_shortcuts_title;
             case TOGGLE_READ_ONLY: return R.string.vcode_cmd_toggle_read_only;
             case FIND: return R.string.vcode_cmd_find;
+            case FIND_NEXT: return R.string.vcode_cmd_find_next;
+            case FIND_PREV: return R.string.vcode_cmd_find_prev;
             case REPLACE: return com.cocode.vcode.ide.editor.ui.R.string.vcode_replace_btn;
             case GO_TO_LINE: return R.string.vcode_go_to_line;
             case UNDO: return R.string.vcode_cmd_undo;

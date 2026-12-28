@@ -82,15 +82,6 @@ final class EditorKeyDispatcher {
                 }
             }
 
-            if (event.getKeyCode() == KeyEvent.KEYCODE_F3 && chromeViews.isFindReplaceActive()) {
-                FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
-                if (findView != null) {
-                    if (event.isShiftPressed()) findView.navigatePrev();
-                    else findView.navigateNext();
-                    return true;
-                }
-            }
-
             if (activeViewer instanceof TerminalViewer) {
                 TerminalViewer tv = (TerminalViewer) activeViewer;
                 if (tv.getTerminalView() != null && tv.getTerminalView().handleKeyEvent(event)) {
@@ -203,26 +194,59 @@ final class EditorKeyDispatcher {
             case FIND:
                 callbacks.showFindBar();
                 return true;
-            case REPLACE:
-                callbacks.showReplaceBar();
+            case REPLACE: {
+                CodeEditText ed = callbacks.getActiveCodeEditor();
+                if (ed != null && ed.isReadOnly()) {
+                    callbacks.showFindBar();
+                } else {
+                    callbacks.showReplaceBar();
+                }
                 return true;
+            }
+            case FIND_NEXT: {
+                FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+                if (findView != null && chromeViews.isFindReplaceActive()) {
+                    findView.navigateNext();
+                } else {
+                    callbacks.showFindBar();
+                }
+                return true;
+            }
+            case FIND_PREV: {
+                FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+                if (findView != null && chromeViews.isFindReplaceActive()) {
+                    findView.navigatePrev();
+                } else {
+                    callbacks.showFindBar();
+                }
+                return true;
+            }
             case GO_TO_LINE:
                 dialogRouter.showGoToLineDialog();
                 return true;
-            case FORMAT_DOCUMENT:
+            case FORMAT_DOCUMENT: {
+                CodeEditText ed = callbacks.getActiveCodeEditor();
+                if (ed != null && ed.isReadOnly()) return true;
                 FileActionController.formatCurrentFile(
-                        activity, viewModel, activeViewer, callbacks.getActiveCodeEditor());
+                        activity, viewModel, activeViewer, ed);
                 return true;
-            case EXTRACT_CSS:
+            }
+            case EXTRACT_CSS: {
+                CodeEditText ed = callbacks.getActiveCodeEditor();
+                if (ed != null && ed.isReadOnly()) return true;
                 FileActionController.extractTagsFromCurrentFile(
                         activity, activity.getSupportFragmentManager(),
-                        viewModel, callbacks.getActiveCodeEditor(), TagExtractor.Type.STYLE);
+                        viewModel, ed, TagExtractor.Type.STYLE);
                 return true;
-            case EXTRACT_JS:
+            }
+            case EXTRACT_JS: {
+                CodeEditText ed = callbacks.getActiveCodeEditor();
+                if (ed != null && ed.isReadOnly()) return true;
                 FileActionController.extractTagsFromCurrentFile(
                         activity, activity.getSupportFragmentManager(),
-                        viewModel, callbacks.getActiveCodeEditor(), TagExtractor.Type.SCRIPT);
+                        viewModel, ed, TagExtractor.Type.SCRIPT);
                 return true;
+            }
             case SHOW_PROBLEMS:
                 dialogRouter.showProblemsSheet();
                 return true;

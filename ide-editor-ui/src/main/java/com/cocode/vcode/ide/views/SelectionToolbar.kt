@@ -139,12 +139,13 @@ class SelectionToolbar(private val context: Context) {
         val hasSelection = ed.hasSelection()
         val isAllSelected = ed.isAllSelected
         val docLength = ed.length()
+        val readOnly = ed.isReadOnly
 
-        val showCut = hasSelection
+        val showCut = hasSelection && !readOnly
         val showCopy = hasSelection
-        val showPaste = hasPasteData
+        val showPaste = hasPasteData && !readOnly
         val showSelectAll = if (hasSelection) !isAllSelected else docLength > 0
-        val showMore = hasSelection || docLength > 0
+        val showMore = !readOnly && (hasSelection || docLength > 0)
 
         if (!showCut && !showCopy && !showPaste && !showSelectAll && !showMore) {
             hide()
@@ -245,6 +246,7 @@ class SelectionToolbar(private val context: Context) {
         val ed = editor ?: return false
         return when (action.lowercase()) {
             "cut" -> {
+                if (ed.isReadOnly) return false
                 ed.cutSelection()
                 hide()
                 true
@@ -255,6 +257,7 @@ class SelectionToolbar(private val context: Context) {
                 true
             }
             "paste" -> {
+                if (ed.isReadOnly) return false
                 ed.paste()
                 hide()
                 true
@@ -265,6 +268,7 @@ class SelectionToolbar(private val context: Context) {
                 true
             }
             "more" -> {
+                if (ed.isReadOnly) return false
                 toggleMoreMenu()
                 true
             }

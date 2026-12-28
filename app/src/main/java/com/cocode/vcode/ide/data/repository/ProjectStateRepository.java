@@ -97,6 +97,8 @@ public class ProjectStateRepository {
         copy.setActiveTabIndex(source.getActiveTabIndex());
         copy.setOpenFilePaths(source.getOpenFilePaths());
         copy.setCursorPositions(source.getCursorPositions());
+        copy.setSelectionEndPositions(source.getSelectionEndPositions());
+        copy.setScrollXPositions(source.getScrollXPositions());
         copy.setScrollPositions(source.getScrollPositions());
         Map<String, Boolean> previews = source.getPreviewStates();
         if (previews != null) {
@@ -471,6 +473,18 @@ public class ProjectStateRepository {
         }
         root.put("scrollPositions", scrolls);
 
+        // Horizontal scroll positions
+        JSONObject scrollXs = new JSONObject();
+        Map<String, Integer> scrollXMap = state.getScrollXPositions();
+        if (scrollXMap != null) {
+            for (Map.Entry<String, Integer> entry : scrollXMap.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    scrollXs.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        root.put("scrollXPositions", scrollXs);
+
         // Cursor positions
         JSONObject cursors = new JSONObject();
         Map<String, Integer> cursorMap = state.getCursorPositions();
@@ -482,6 +496,18 @@ public class ProjectStateRepository {
             }
         }
         root.put("cursorPositions", cursors);
+
+        // Optional selection end positions
+        JSONObject selectionEnds = new JSONObject();
+        Map<String, Integer> selectionEndMap = state.getSelectionEndPositions();
+        if (selectionEndMap != null) {
+            for (Map.Entry<String, Integer> entry : selectionEndMap.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() >= 0) {
+                    selectionEnds.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        root.put("selectionEndPositions", selectionEnds);
 
         // Preview toggle states
         JSONObject previews = new JSONObject();
@@ -579,6 +605,18 @@ public class ProjectStateRepository {
         }
         state.setScrollPositions(scrollMap);
 
+        // Restore horizontal scroll offsets
+        JSONObject scrollXs = root.optJSONObject("scrollXPositions");
+        Map<String, Integer> scrollXMap = new HashMap<>();
+        if (scrollXs != null) {
+            Iterator<String> keys = scrollXs.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                scrollXMap.put(key, scrollXs.optInt(key, 0));
+            }
+        }
+        state.setScrollXPositions(scrollXMap);
+
         // Restore cursor offsets
         JSONObject cursors = root.optJSONObject("cursorPositions");
         Map<String, Integer> cursorMap = new HashMap<>();
@@ -590,6 +628,21 @@ public class ProjectStateRepository {
             }
         }
         state.setCursorPositions(cursorMap);
+
+        // Restore optional selection end offsets
+        JSONObject selectionEnds = root.optJSONObject("selectionEndPositions");
+        Map<String, Integer> selectionEndMap = new HashMap<>();
+        if (selectionEnds != null) {
+            Iterator<String> keys = selectionEnds.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                int end = selectionEnds.optInt(key, -1);
+                if (end >= 0) {
+                    selectionEndMap.put(key, end);
+                }
+            }
+        }
+        state.setSelectionEndPositions(selectionEndMap);
 
         // Restore preview states
         if (root.has("previewStates")) {

@@ -94,9 +94,19 @@ public class KeybindingManager {
      * Loads custom overrides from keybindings.json if present.
      */
     public synchronized void loadFromFile() {
+        reload();
+    }
+
+    /**
+     * Re-reads {@code keybindings.json} from disk and notifies listeners when updated.
+     * Keeps previously active valid bindings intact if the file is missing or contains invalid JSON.
+     *
+     * @return true if the file existed and parsed cleanly.
+     */
+    public synchronized boolean reload() {
         diskLoaded = true;
         if (!keybindingsFile.exists()) {
-            return;
+            return false;
         }
 
         try (FileInputStream fis = new FileInputStream(keybindingsFile);
@@ -108,11 +118,18 @@ public class KeybindingManager {
                 sb.append(line).append('\n');
             }
 
-            parseJsonAndApply(sb.toString());
+            ImportResult result = parseJsonAndApplyWithResult(sb.toString());
+            if (result.isSuccess()) {
+                notifyListeners();
+                return true;
+            }
+            return false;
         } catch (IOException e) {
-            // Retain defaults if the keybindings file is corrupt or unreadable
+            // Retain existing valid bindings if the keybindings file is unreadable
+            return false;
         } catch (Exception ignored) {
-            // Retain defaults on any other unexpected parse/read failure
+            // Retain existing valid bindings on any other unexpected parse/read failure
+            return false;
         }
     }
 

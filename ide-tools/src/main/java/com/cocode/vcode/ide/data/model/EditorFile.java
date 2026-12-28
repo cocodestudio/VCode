@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.data.model;
 
+import com.cocode.vcode.ide.core.editor.text.LineEnding;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 
@@ -26,7 +27,10 @@ public class EditorFile {
     private String savedContent = "";
     private FileType fileType;
     private int cursorPosition;
+    private int selectionEnd = -1;
+    private int scrollX;
     private int scrollY;
+    private LineEnding lineEnding = LineEnding.LF;
     private boolean isContentLoaded = false;
     private boolean readOnly = false;
     private boolean isVirtual = false;
@@ -182,12 +186,48 @@ public class EditorFile {
         this.cursorPosition = Math.max(0, cursorPosition);
     }
 
+    public int getSelectionEnd() {
+        return selectionEnd;
+    }
+
+    public void setSelectionEnd(int selectionEnd) {
+        this.selectionEnd = selectionEnd;
+    }
+
+    public int getScrollX() {
+        return scrollX;
+    }
+
+    public void setScrollX(int scrollX) {
+        this.scrollX = Math.max(0, scrollX);
+    }
+
     public int getScrollY() {
         return scrollY;
     }
 
     public void setScrollY(int scrollY) {
         this.scrollY = Math.max(0, scrollY);
+    }
+
+    public LineEnding getLineEnding() {
+        return lineEnding != null ? lineEnding : LineEnding.LF;
+    }
+
+    public void setLineEnding(LineEnding lineEnding) {
+        this.lineEnding = lineEnding != null ? lineEnding : LineEnding.LF;
+    }
+
+    /**
+     * Returns {@link #getContent()} formatted with the document's detected {@link LineEnding}
+     * for lossless disk write-back on CRLF files.
+     */
+    public String getContentWithLineEnding() {
+        String text = getContent();
+        if (lineEnding == LineEnding.CRLF && !text.isEmpty() && !text.contains("\r\n")) {
+            return text.replace("\n", "\r\n");
+        }
+        return text;
     }
 
     public boolean isContentLoaded() {

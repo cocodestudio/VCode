@@ -233,16 +233,16 @@ class KeyboardSettingsFragment : Fragment() {
     }
 
     private fun openKeybindingsInEditor() {
-        val projectsDir = FileUtils.getProjectsDirectory()
-        if (!projectsDir.exists()) projectsDir.mkdirs()
-        val keybindingsFile = File(projectsDir, "keybindings.json")
+        val keybindingsFile = keybindingManager.keybindingsJsonFile
         if (!keybindingsFile.exists()) {
-            keybindingManager.exportToFile(keybindingsFile)
+            keybindingManager.saveToFile()
         }
+        val parentDir = keybindingsFile.parentFile ?: FileUtils.getProjectsDirectory()
         val intent = Intent(requireContext(), EditorActivity::class.java).apply {
-            putExtra(EditorActivity.EXTRA_PROJECT_PATH, projectsDir.absolutePath)
-            putExtra(EditorActivity.EXTRA_PROJECT_NAME, "VCodeProjects")
+            putExtra(EditorActivity.EXTRA_PROJECT_PATH, parentDir.absolutePath)
+            putExtra(EditorActivity.EXTRA_PROJECT_NAME, "Keybindings")
             putExtra(EditorActivity.EXTRA_OPEN_FILE_PATH, keybindingsFile.absolutePath)
+            putExtra(EditorActivity.EXTRA_EXTERNAL_SINGLE_FILE, true)
         }
         startActivity(intent)
     }

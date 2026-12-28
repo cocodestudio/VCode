@@ -96,7 +96,12 @@ public class CodeFileViewer implements IFileViewer {
                 return;
             }
             currentFile.setContent(codeEditText.getTextAsString());
+            if (codeEditText.getContent() != null) {
+                currentFile.setLineEnding(codeEditText.getContent().getLineEnding());
+            }
             currentFile.setCursorPosition(codeEditText.getSelectionStart());
+            currentFile.setSelectionEnd(codeEditText.hasSelection() ? codeEditText.getSelectionEnd() : -1);
+            currentFile.setScrollX(codeEditText.getScrollX());
             currentFile.setScrollY(codeEditText.getScrollY());
             currentFile.setCollapsedFoldStartLines(codeEditText.getCollapsedStartLinesSnapshot());
         }
@@ -292,9 +297,7 @@ public class CodeFileViewer implements IFileViewer {
                                     if (!isLoading) {
                                         capturedEditor.removeTextLoadListener(this);
                                         if (currentFile != capturedFile) return;
-                                        capturedEditor.scrollTo(0, capturedFile.getScrollY());
-                                        capturedEditor.setSelection(capturedFile.getCursorPosition());
-                                        capturedEditor.post(capturedEditor::ensureCursorVisible);
+                                        restoreEditorPosition(capturedEditor, capturedFile);
                                         validateCodeIfRequired();
                                         onCursorMovedDebounced();
                                     }
@@ -334,8 +337,7 @@ public class CodeFileViewer implements IFileViewer {
                             isPositionRestoring = false;
                             return;
                         }
-                        codeEditText.scrollTo(0, file.getScrollY());
-                        codeEditText.setSelection(file.getCursorPosition());
+                        restoreEditorPosition(codeEditText, file);
                         codeEditText.post(() -> {
                             codeEditText.ensureCursorVisible();
                             isPositionRestoring = false;
@@ -353,9 +355,10 @@ public class CodeFileViewer implements IFileViewer {
             if (isDifferentFile) {
                 codeEditText.restoreCollapsedStartLines(file.getCollapsedFoldStartLines());
             }
-            if (isDifferentFile || codeEditText.getScrollY() != file.getScrollY() || codeEditText.getSelectionStart() != file.getCursorPosition()) {
-                codeEditText.scrollTo(0, file.getScrollY());
-                codeEditText.setSelection(file.getCursorPosition());
+            if (isDifferentFile || codeEditText.getScrollY() != file.getScrollY()
+                    || codeEditText.getScrollX() != file.getScrollX()
+                    || codeEditText.getSelectionStart() != file.getCursorPosition()) {
+                restoreEditorPosition(codeEditText, file);
                 codeEditText.post(codeEditText::ensureCursorVisible);
             }
             isPositionRestoring = false;
@@ -405,9 +408,21 @@ public class CodeFileViewer implements IFileViewer {
         validateCodeIfRequired();
     }
 
+    private static void restoreEditorPosition(@NonNull CodeEditText editor, @NonNull EditorFile file) {
+        editor.scrollTo(file.getScrollX(), file.getScrollY());
+        int selStart = file.getCursorPosition();
+        int selEnd = file.getSelectionEnd();
+        if (selEnd >= 0 && selEnd != selStart) {
+            editor.setSelection(selStart, selEnd);
+        } else {
+            editor.setSelection(selStart);
+        }
+    }
+
     @Override
     public void onResume() {
         if (currentFile != null && codeEditText != null) {
+            codeEditText.resumeCursorSession();
             checkExternalDiskModification();
             validateCodeIfRequired();
             onCursorMovedDebounced();
@@ -446,6 +461,9 @@ public class CodeFileViewer implements IFileViewer {
     @Override
     public void onPause() {
         flushContentToViewModel();
+        if (codeEditText != null) {
+            codeEditText.pauseCursorSession();
+        }
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
         gitGutterHandler.removeCallbacksAndMessages(null);

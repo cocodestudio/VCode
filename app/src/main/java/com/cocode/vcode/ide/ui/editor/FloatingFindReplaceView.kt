@@ -137,6 +137,7 @@ class FloatingFindReplaceView @JvmOverloads constructor(
     private var wholeWord = false
     private var useRegex = false
     private var replaceExpanded = false
+    private var readOnly = false
     private var hasPositionedCard = false
     private var rememberedX = 0f
     private var rememberedY = 0f
@@ -504,10 +505,22 @@ class FloatingFindReplaceView @JvmOverloads constructor(
     fun setEditor(editor: CodeEditText?) {
         val changed = this.editor !== editor
         this.editor = editor
+        setReadOnly(editor?.isReadOnly == true)
         if (changed && state != State.HIDDEN && etSearch.text?.isNotEmpty() == true) {
             runSearch()
         }
     }
+
+    fun setReadOnly(readOnly: Boolean) {
+        this.readOnly = readOnly
+        btnToggleReplace.visibility = if (readOnly) View.GONE else View.VISIBLE
+        if (readOnly && replaceExpanded) {
+            setReplaceExpanded(false, focusReplace = false)
+        }
+        updateMatchDependentControls()
+    }
+
+    fun isReadOnly(): Boolean = readOnly
 
     fun isExpanded(): Boolean = state == State.EXPANDED
 
@@ -815,6 +828,7 @@ class FloatingFindReplaceView @JvmOverloads constructor(
 
     fun replace() {
         val targetEditor = editor ?: return
+        if (readOnly || targetEditor.isReadOnly) return
         if (results.isEmpty() || currentIndex < 0 || currentIndex >= results.size) return
         val cur = results[currentIndex]
         val replacement = etReplace.text?.toString().orEmpty()
@@ -824,6 +838,7 @@ class FloatingFindReplaceView @JvmOverloads constructor(
 
     fun replaceAll() {
         val targetEditor = editor ?: return
+        if (readOnly || targetEditor.isReadOnly) return
         if (results.isEmpty()) return
         val replacement = etReplace.text?.toString().orEmpty()
 
@@ -840,10 +855,11 @@ class FloatingFindReplaceView @JvmOverloads constructor(
     }
 
     fun setReplaceExpanded(expanded: Boolean, focusReplace: Boolean = false) {
-        replaceExpanded = expanded
-        replaceSection.visibility = if (expanded) View.VISIBLE else View.GONE
-        btnToggleReplace.rotation = if (expanded) 90f else 0f
-        if (expanded && focusReplace && state == State.EXPANDED) {
+        val effective = expanded && !readOnly
+        replaceExpanded = effective
+        replaceSection.visibility = if (effective) View.VISIBLE else View.GONE
+        btnToggleReplace.rotation = if (effective) 90f else 0f
+        if (effective && focusReplace && state == State.EXPANDED) {
             etReplace.requestFocus()
         }
         if (state == State.EXPANDED) {
@@ -1026,10 +1042,12 @@ class FloatingFindReplaceView @JvmOverloads constructor(
         btnPrev.alpha = alpha
         btnNext.isEnabled = hasMatches
         btnNext.alpha = alpha
-        btnReplace.isEnabled = hasMatches
-        btnReplace.alpha = alpha
-        btnReplaceAll.isEnabled = hasMatches
-        btnReplaceAll.alpha = alpha
+        val canReplace = hasMatches && !readOnly
+        val replaceAlpha = if (canReplace) 1f else DISABLED_ALPHA
+        btnReplace.isEnabled = canReplace
+        btnReplace.alpha = replaceAlpha
+        btnReplaceAll.isEnabled = canReplace
+        btnReplaceAll.alpha = replaceAlpha
     }
 
     private fun updateCollapsedMatchIndicator() {

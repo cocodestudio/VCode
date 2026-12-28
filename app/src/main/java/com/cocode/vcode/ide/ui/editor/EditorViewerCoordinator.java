@@ -177,6 +177,11 @@ final class EditorViewerCoordinator {
             isActiveHtml = LanguageHub.getInstance().isEmbeddedHost(activeFile.getFileType());
             binding.btnUndo.setVisibility(View.VISIBLE);
             binding.btnRedo.setVisibility(View.VISIBLE);
+            binding.btnUndo.setEnabled(!isReadOnly);
+            binding.btnRedo.setEnabled(!isReadOnly);
+            float editAlpha = isReadOnly ? 0.38f : 1f;
+            binding.btnUndo.setAlpha(editAlpha);
+            binding.btnRedo.setAlpha(editAlpha);
             AppSettings settings = viewModel.getSettingsLiveData().getValue();
             binding.btnSaveCurrent.setVisibility(settings != null && settings.autoSave ? View.GONE : View.VISIBLE);
         } else {
@@ -189,7 +194,7 @@ final class EditorViewerCoordinator {
 
     void updateQuickSymbolBarVisibility() {
         AppSettings settings = viewModel.getSettingsLiveData().getValue();
-        boolean shouldShow = settings == null || settings.showQuickSymbolBar;
+        boolean shouldShow = (settings == null || settings.showQuickSymbolBar) && !isReadOnly;
         CodeEditText editor = getActiveCodeEditor();
         if (shouldShow && editor != null) {
             QuickSymbolBar bar = chromeViews.getOrInflateQuickSymbolBar();
@@ -360,14 +365,17 @@ final class EditorViewerCoordinator {
     void applyReadOnlyState() {
         CodeEditText codeEditText = getActiveCodeEditor();
         if (codeEditText == null) return;
-        codeEditText.setFocusable(!isReadOnly);
-        codeEditText.setFocusableInTouchMode(!isReadOnly);
-        codeEditText.setCursorVisible(!isReadOnly);
-        if (!isReadOnly) codeEditText.requestFocus();
-        else {
-            codeEditText.clearFocus();
+        // Keep editor focusable so arrow navigation, selection, and Copy continue to work.
+        codeEditText.setReadOnly(isReadOnly);
+        if (isReadOnly) {
             UiUtils.hideKeyboard(activity);
         }
+        FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+        if (findView != null) {
+            findView.setReadOnly(isReadOnly);
+        }
+        updateQuickSymbolBarVisibility();
+        updateToolbarVisibility();
     }
 
     void showFindReplaceBar() {
@@ -383,6 +391,7 @@ final class EditorViewerCoordinator {
             return kotlin.Unit.INSTANCE;
         });
         findView.setEditor(codeEditText);
+        findView.setReadOnly(isReadOnly);
         if (toggleIfExpanded && findView.isExpanded() && !replaceMode) {
             findView.close();
             return;

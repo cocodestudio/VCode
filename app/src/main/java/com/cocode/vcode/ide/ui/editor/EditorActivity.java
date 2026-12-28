@@ -29,6 +29,7 @@ import android.net.Uri;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.events.ProjectEvent;
+import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -123,6 +124,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private boolean hasReportedFullyDrawn = false;
     private boolean stage2Started = false;
     private boolean tabletPanePinned = false;
+    private long lastKeybindingsMtime = -1L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -945,12 +947,17 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     protected void onPause() {
         super.onPause();
         hasPausedOnce = true;
-        if (viewerCoordinator != null) viewerCoordinator.dismissBreadcrumbDropdown();
+        if (viewerCoordinator != null) {
+            viewerCoordinator.dismissBreadcrumbDropdown();
+            IFileViewer activeViewer = viewerCoordinator.getActiveViewer();
+            if (activeViewer != null) activeViewer.onPause();
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        reloadKeybindingsIfModified();
         if (viewModel != null) {
             if (hasPausedOnce) {
                 viewModel.reloadSettings();
@@ -963,6 +970,23 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         }
         IFileViewer activeViewer = viewerCoordinator != null ? viewerCoordinator.getActiveViewer() : null;
         if (activeViewer != null) activeViewer.onResume();
+    }
+
+    private void reloadKeybindingsIfModified() {
+        KeybindingManager km = KeybindingManager.getInstance();
+        File kbFile = km.getKeybindingsJsonFile();
+        if (!kbFile.exists()) {
+            return;
+        }
+        long mtime = kbFile.lastModified();
+        if (lastKeybindingsMtime == -1L) {
+            lastKeybindingsMtime = mtime;
+            return;
+        }
+        if (mtime != lastKeybindingsMtime) {
+            lastKeybindingsMtime = mtime;
+            km.reload();
+        }
     }
 
     @Override

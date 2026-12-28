@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.events.DocumentEvent;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.formatting.FormatterOptions;
 import com.cocode.vcode.ide.core.formatting.FormatterResult;
+import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
@@ -198,8 +199,10 @@ public final class TabSessionCoordinator {
                 if (isVirtual || (file.exists() && file.isFile())) {
                     try {
                         EditorFile ef = new EditorFile(UUID.randomUUID().toString(), file, "", fileType);
+                        ef.setScrollX(state.getScrollXFor(relativePath));
                         ef.setScrollY(state.getScrollFor(relativePath));
                         ef.setCursorPosition(state.getCursorFor(relativePath));
+                        ef.setSelectionEnd(state.getSelectionEndFor(relativePath));
                         if (isVirtual) ef.setVirtual(true);
                         ef.setContentLoaded(false);
                         restoredFiles.add(ef);
@@ -454,8 +457,10 @@ public final class TabSessionCoordinator {
                 }
                 if (currentState != null) {
                     String relativePath = getRelativePath(file);
+                    newFile.setScrollX(currentState.getScrollXFor(relativePath));
                     newFile.setScrollY(currentState.getScrollFor(relativePath));
                     newFile.setCursorPosition(currentState.getCursorFor(relativePath));
+                    newFile.setSelectionEnd(currentState.getSelectionEndFor(relativePath));
                 }
 
                 ExecutorProvider.getInstance().runOnMain(() -> {
@@ -672,6 +677,7 @@ public final class TabSessionCoordinator {
 
         AppSettings settings = host.getCurrentSettings();
         String rawContent = ef.getContent();
+        String diskContent = ef.getContentWithLineEnding();
         File targetFile = ef.getFile();
         String fileName = targetFile != null ? targetFile.getName().toLowerCase() : "";
         boolean canFormatOnSave = settings != null && settings.formatOnSave
@@ -701,14 +707,14 @@ public final class TabSessionCoordinator {
                         if (!rawContent.equals(finalContent) && rawContent.equals(ef.getContent())) {
                             ef.setContent(finalContent);
                         }
-                        persistFileToDisk(ef, docs, ef.getContent(), onComplete);
+                        persistFileToDisk(ef, docs, ef.getContentWithLineEnding(), onComplete);
                     });
                 });
                 return;
             }
         }
 
-        persistFileToDisk(ef, docs, rawContent, onComplete);
+        persistFileToDisk(ef, docs, diskContent, onComplete);
     }
 
     private void persistFileToDisk(EditorFile ef, List<EditorFile> docs, String contentToSave,
@@ -1041,6 +1047,11 @@ public final class TabSessionCoordinator {
 
     private void notifyDidSave(EditorFile ef) {
         if (ef.getFile() != null) {
+            KeybindingManager km = KeybindingManager.getInstance();
+            File kbFile = km.getKeybindingsJsonFile();
+            if (FileUtils.isSameFile(ef.getFile(), kbFile)) {
+                km.reload();
+            }
             String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
             LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
         }
@@ -1078,8 +1089,10 @@ public final class TabSessionCoordinator {
         for (EditorFile doc : docs) {
             String rel = getRelativePath(doc.getFile());
             paths.add(rel);
+            currentState.setScrollXFor(rel, doc.getScrollX());
             currentState.setScrollFor(rel, doc.getScrollY());
             currentState.setCursorFor(rel, doc.getCursorPosition());
+            currentState.setSelectionEndFor(rel, doc.getSelectionEnd());
         }
         currentState.setOpenFilePaths(paths);
     }

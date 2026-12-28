@@ -930,6 +930,8 @@
     <string name="vcode_cmd_prev_tab">Previous Editor Tab</string>
     <string name="vcode_cmd_toggle_sidebar">Toggle Sidebar</string>
     <string name="vcode_cmd_find">Find</string>
+    <string name="vcode_cmd_find_next">Find Next</string>
+    <string name="vcode_cmd_find_prev">Find Previous</string>
     <string name="vcode_cmd_format_document">Format Document</string>
     <string name="vcode_action_format">Format</string>
     <string name="vcode_cmd_extract_css">Extract CSS</string>

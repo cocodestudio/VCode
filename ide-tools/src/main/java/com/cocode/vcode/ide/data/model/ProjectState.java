@@ -16,12 +16,16 @@ public class ProjectState {
     private List<String> openFilePaths;
     private int activeTabIndex;
     private Map<String, Integer> cursorPositions; // relative path -> cursor offset
+    private Map<String, Integer> selectionEndPositions; // relative path -> selection end offset
+    private Map<String, Integer> scrollXPositions; // relative path -> scrollX px
     private Map<String, Integer> scrollPositions; // relative path -> scrollY px
     private Map<String, Boolean> previewStates;   // relative path -> preview active
 
     public ProjectState() {
         this.openFilePaths = new ArrayList<>();
         this.cursorPositions = new HashMap<>();
+        this.selectionEndPositions = new HashMap<>();
+        this.scrollXPositions = new HashMap<>();
         this.scrollPositions = new HashMap<>();
         this.previewStates = new HashMap<>();
         this.virtualFiles = new HashMap<>();
@@ -49,6 +53,32 @@ public class ProjectState {
     public int getCursorFor(String relativePath) {
         if (relativePath == null) return 0;
         Integer val = cursorPositions.get(normalizePath(relativePath));
+        return val != null ? val : 0;
+    }
+
+    public void setSelectionEndFor(String relativePath, int selectionEnd) {
+        if (relativePath == null) return;
+        String key = normalizePath(relativePath);
+        if (selectionEnd < 0) {
+            selectionEndPositions.remove(key);
+        } else {
+            selectionEndPositions.put(key, selectionEnd);
+        }
+    }
+
+    public int getSelectionEndFor(String relativePath) {
+        if (relativePath == null) return -1;
+        Integer val = selectionEndPositions.get(normalizePath(relativePath));
+        return val != null ? val : -1;
+    }
+
+    public void setScrollXFor(String relativePath, int scrollX) {
+        if (relativePath != null) scrollXPositions.put(normalizePath(relativePath), Math.max(0, scrollX));
+    }
+
+    public int getScrollXFor(String relativePath) {
+        if (relativePath == null) return 0;
+        Integer val = scrollXPositions.get(normalizePath(relativePath));
         return val != null ? val : 0;
     }
 
@@ -143,6 +173,36 @@ public class ProjectState {
 
     public Map<String, Integer> getScrollPositions() {
         return scrollPositions;
+    }
+
+    public Map<String, Integer> getScrollXPositions() {
+        return scrollXPositions;
+    }
+
+    public void setScrollXPositions(Map<String, Integer> map) {
+        this.scrollXPositions = new HashMap<>();
+        if (map != null) {
+            for (Map.Entry<String, Integer> entry : map.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    this.scrollXPositions.put(normalizePath(entry.getKey()), Math.max(0, entry.getValue()));
+                }
+            }
+        }
+    }
+
+    public Map<String, Integer> getSelectionEndPositions() {
+        return selectionEndPositions;
+    }
+
+    public void setSelectionEndPositions(Map<String, Integer> map) {
+        this.selectionEndPositions = new HashMap<>();
+        if (map != null) {
+            for (Map.Entry<String, Integer> entry : map.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() >= 0) {
+                    this.selectionEndPositions.put(normalizePath(entry.getKey()), entry.getValue());
+                }
+            }
+        }
     }
 
     public void setScrollPositions(Map<String, Integer> map) {
