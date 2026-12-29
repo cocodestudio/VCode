@@ -17,10 +17,11 @@ object TourDebugConfig {
     }
 
     /**
-     * Switch to [DebugTourMode.NORMAL] locally whenever testing Focora's incremental
-     * Smart Step Tracking across repeated launches.
+     * Default is [DebugTourMode.NORMAL] so debug builds also verify real single-show and Smart
+     * Step Tracking persistence end-to-end. Switch to [DebugTourMode.ALWAYS_SHOW] locally when
+     * iterating on tour copy or layout.
      */
-    private val ACTIVE_DEBUG_MODE: DebugTourMode = DebugTourMode.ALWAYS_SHOW
+    private val ACTIVE_DEBUG_MODE: DebugTourMode = DebugTourMode.NORMAL
 
     @Volatile
     private var debugModeOverride: DebugTourMode? = null

@@ -831,12 +831,13 @@ public class ProjectsActivity extends BaseActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (tourCoordinator != null && tourCoordinator.isShowing()) {
+            if (super.dispatchKeyEvent(event)) {
+                return true;
+            }
             if (tourCoordinator.handleKeyEvent(event)) {
                 return true;
             }
-            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN) {
-                return true;
-            }
+            return event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN;
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {

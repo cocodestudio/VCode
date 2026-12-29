@@ -353,4 +353,41 @@ public class TerminalViewer implements IFileViewer {
     public TerminalView getTerminalView() {
         return binding != null ? binding.terminalView : null;
     }
+
+    public boolean isReadyForTour() {
+        if (binding == null || session == null) {
+            return false;
+        }
+        View root = binding.getRoot();
+        TerminalView terminal = binding.terminalView;
+        return root.isAttachedToWindow()
+                && root.getVisibility() == View.VISIBLE
+                && root.getWidth() > 0
+                && root.getHeight() > 0
+                && terminal.isAttachedToWindow()
+                && terminal.getVisibility() == View.VISIBLE
+                && terminal.getWidth() > 0
+                && terminal.getHeight() > 0;
+    }
+
+    @Nullable
+    public View getKeyBarView() {
+        return binding != null ? binding.terminalKeyBar : null;
+    }
+
+    @Nullable
+    public View getClearButtonView() {
+        return binding != null ? binding.btnClear : null;
+    }
+
+    @Nullable
+    public View getRestartButtonView() {
+        return binding != null ? binding.btnRestart : null;
+    }
+
+    public void requestTerminalFocus() {
+        if (binding != null) {
+            binding.terminalView.requestFocus();
+        }
+    }
 }

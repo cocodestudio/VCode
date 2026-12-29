@@ -738,6 +738,12 @@
     <string name="vcode_tour_preview_console_desc">Inspect console logs, errors, and warnings, or run JavaScript expressions live.</string>
     <string name="vcode_tour_preview_more_title">Preview Options</string>
     <string name="vcode_tour_preview_more_desc">Hard reload, switch to desktop mode, clear cache, open in browser, or share the URL.</string>
+    <string name="vcode_tour_terminal_keys_title">Terminal Key Bar</string>
+    <string name="vcode_tour_terminal_keys_desc">Scrollable bar with CTRL, ALT, ESC, TAB, arrows, common symbols, and shortcuts like C-c and C-l.</string>
+    <string name="vcode_tour_terminal_clear_title">Clear Screen</string>
+    <string name="vcode_tour_terminal_clear_desc">Clear the terminal screen and reset the scroll position.</string>
+    <string name="vcode_tour_terminal_restart_title">Restart Shell</string>
+    <string name="vcode_tour_terminal_restart_desc">Restart the shell session fresh if a command hangs or exits.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

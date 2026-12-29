@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.tour
 
 import android.content.Context
+import android.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import com.cocode.focora.FocoraTheme
@@ -17,13 +18,19 @@ object TourThemeFactory {
 
     private const val OVERLAY_ALPHA_DARK = 0xD9
     private const val OVERLAY_ALPHA_LIGHT = 0xB8
-    private const val TOOLTIP_CORNER_RADIUS_DP = 18f
+    private const val TOOLTIP_CORNER_RADIUS_DP = 20f
+    private const val TOOLTIP_BORDER_WIDTH_DP = 1f
+    private const val TOOLTIP_PADDING_HORIZONTAL_DP = 20
+    private const val TOOLTIP_PADDING_VERTICAL_DP = 18
     private const val BUTTON_CORNER_RADIUS_DP = 999f
+    private const val BUTTON_TEXT_SIZE_SP = 11f
+    private const val BUTTON_PADDING_HORIZONTAL_DP = 14
+    private const val BUTTON_PADDING_VERTICAL_DP = 7
     private const val SPOTLIGHT_BORDER_WIDTH_PX = 3f
     private const val SPOTLIGHT_PADDING_DP = 6f
     private const val TOOLTIP_ELEVATION_DP = 10f
-    private const val TITLE_TEXT_SIZE_SP = 14f
-    private const val DESC_TEXT_SIZE_SP = 12.5f
+    private const val TITLE_TEXT_SIZE_SP = 13.5f
+    private const val DESC_TEXT_SIZE_SP = 11.5f
 
     fun create(context: Context, isDark: Boolean): FocoraTheme {
         val colors = if (isDark) DarkVCodeColors else LightVCodeColors
@@ -34,9 +41,8 @@ object TourThemeFactory {
         val scrimArgb = ColorUtils.setAlphaComponent(DarkVCodeColors.bgDeep.toArgb(), overlayAlpha)
         val tooltipBgArgb = (if (isDark) DarkVCodeColors.bgElevated else LightVCodeColors.bgSurface).toArgb()
         val accentArgb = colors.accentPrimary.toArgb()
+        val outlineArgb = colors.outline.toArgb()
 
-        // Leave next/skip textAppearance unset so Focora 1.0.6 TooltipView preserves buttonTextColor
-        // (13sp) and descTextColor (12sp) rather than falling back to the Activity text color.
         return FocoraTheme.Builder()
             .overlayColor(scrimArgb)
             .spotlightBorder(accentArgb, SPOTLIGHT_BORDER_WIDTH_PX)
@@ -45,6 +51,8 @@ object TourThemeFactory {
             .pulseRingColor(accentArgb)
             .tooltipBackgroundColor(tooltipBgArgb)
             .tooltipCornerRadius(TOOLTIP_CORNER_RADIUS_DP)
+            .tooltipBorder(outlineArgb, TOOLTIP_BORDER_WIDTH_DP)
+            .tooltipPadding(TOOLTIP_PADDING_HORIZONTAL_DP, TOOLTIP_PADDING_VERTICAL_DP)
             .tooltipElevation(TOOLTIP_ELEVATION_DP)
             .titleTextColor(colors.textPrimary.toArgb())
             .titleTextSize(TITLE_TEXT_SIZE_SP)
@@ -54,8 +62,13 @@ object TourThemeFactory {
             .descTypeface(uiRegular)
             .buttonBackgroundColor(accentArgb)
             .buttonTextColor(colors.onPrimary.toArgb())
+            .buttonTextSize(BUTTON_TEXT_SIZE_SP)
+            // Leave buttonMinHeight unset so buttons wrap symmetrically around text + padding.
+            .buttonPadding(BUTTON_PADDING_HORIZONTAL_DP, BUTTON_PADDING_VERTICAL_DP)
             .buttonCornerRadius(BUTTON_CORNER_RADIUS_DP)
             .nextButtonTypeface(uiSemiBold)
+            .skipButtonTextColor(colors.textSecondary.toArgb())
+            .skipButtonBackgroundColor(Color.TRANSPARENT)
             .skipButtonTypeface(uiRegular)
             .stepIndicatorColors(accentArgb, colors.divider.toArgb())
             .arrowColor(tooltipBgArgb)

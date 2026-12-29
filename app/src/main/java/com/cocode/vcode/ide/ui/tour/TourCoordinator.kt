@@ -118,9 +118,9 @@ data class TourStepSpec(
 }
 
 /**
- * Per-Activity coordinator wrapping Focora `1.0.6` with VCode safety guards and targeted
- * workarounds for known `1.0.6` quirks (missing `overlayLocation` subtraction on `RectF`
- * targets, missing `KEYCODE_ESCAPE` handling, and safe teardown on configuration changes).
+ * Per-Activity coordinator wrapping Focora `1.1.0` with VCode safety guards, popup mirror support
+ * for `PopupWindow`-hosted toolbars, and explicit `targetInOverlaySpace` handling for screen-space
+ * rects.
  */
 class TourCoordinator @JvmOverloads constructor(
     private val activity: Activity,
@@ -132,11 +132,9 @@ class TourCoordinator @JvmOverloads constructor(
     private var activeOnConcluded: ((Boolean, Int) -> Unit)? = null
     private var activeMaxShownStepIndex: Int = -1
     private var forcedDismissal: Boolean = false
-    private var touchShieldView: View? = null
     private var mirrorImageView: ImageView? = null
     private var mirrorBitmap: Bitmap? = null
     private var activePopupMirror: PopupMirrorSpec? = null
-    private var activeStepAllowFlags: List<Boolean> = emptyList()
     private var activeImeWaitCancel: Runnable? = null
 
     fun isShowing(): Boolean = activeTour?.isRunning == true
@@ -170,12 +168,10 @@ class TourCoordinator @JvmOverloads constructor(
             return false
         }
 
-        val resolvedEntries = resolveValidSteps(steps)
-        if (resolvedEntries.isEmpty()) {
+        val resolvedSteps = resolveValidSteps(steps)
+        if (resolvedSteps.isEmpty()) {
             return false
         }
-        val resolvedSteps = resolvedEntries.map { it.first }
-        activeStepAllowFlags = resolvedEntries.map { it.second }
 
         val alwaysShow = TourDebugConfig.isAlwaysShowEnabled(activity)
         val shouldReset = alwaysShow || forceResetFocoraCount
@@ -191,6 +187,8 @@ class TourCoordinator @JvmOverloads constructor(
             .showNewStepsOnly(showNewStepsOnly)
             .resetOnStart(shouldReset)
             .dismissOnBackPress(true)
+            .dismissOnEscapeKey(true)
+            .allowTargetTouch(false)
             .advanceOnTargetTap(false)
             .theme(TourThemeFactory.create(activity, isDarkThemeProvider()))
             .listener(object : FocoraListener.Adapter() {
@@ -198,8 +196,6 @@ class TourCoordinator @JvmOverloads constructor(
                     if (stepIndex > activeMaxShownStepIndex) {
                         activeMaxShownStepIndex = stepIndex
                     }
-                    val allowClick = activeStepAllowFlags.getOrNull(stepIndex) ?: false
-                    updateTouchShieldBlocking(!allowClick)
                 }
 
                 override fun onSkipped(stepIndex: Int) {
@@ -216,7 +212,7 @@ class TourCoordinator @JvmOverloads constructor(
         resolvedSteps.forEach(builder::addStep)
 
         onBeforeStart?.invoke()
-        // Layer order inside android.R.id.content: Activity UI -> popup mirror -> touch shield -> FocoraOverlayView.
+        // Layer order inside android.R.id.content: Activity UI -> popup mirror -> FocoraOverlayView.
         if (popupMirror != null) {
             if (!installPopupMirror(popupMirror)) {
                 onFinished?.invoke()
@@ -225,7 +221,6 @@ class TourCoordinator @JvmOverloads constructor(
             activePopupMirror = popupMirror
             popupMirror.onSuspendPopup.run()
         }
-        installTouchShield(blockTouches = !activeStepAllowFlags.first())
         val focora = builder.build()
         activeTour = focora
         activeOnFinished = onFinished
@@ -233,11 +228,9 @@ class TourCoordinator @JvmOverloads constructor(
         focora.start()
 
         // Focora returns immediately without running if Smart Step Tracking determines all steps
-        // were already seen; roll back mirror, shield, and onBeforeStart state cleanly.
+        // were already seen; roll back mirror and onBeforeStart state cleanly.
         if (!focora.isRunning) {
-            removeTouchShield()
             removePopupMirrorAndRestore()
-            activeStepAllowFlags = emptyList()
             activeTour = null
             activeOnConcluded = null
             activeMaxShownStepIndex = -1
@@ -251,8 +244,8 @@ class TourCoordinator @JvmOverloads constructor(
     }
 
     /**
-     * Dismisses an active tour when the user presses hardware Escape. Focora `1.0.6` intercepts
-     * `KEYCODE_BACK` internally but lets `KEYCODE_ESCAPE` fall through to the Activity.
+     * Fallback dismissal for hardware Escape when an Activity receives `KEYCODE_ESCAPE` after
+     * Focora's overlay did not consume it.
      */
     fun handleKeyEvent(event: KeyEvent): Boolean {
         if (!isShowing()) {
@@ -362,9 +355,7 @@ class TourCoordinator @JvmOverloads constructor(
     }
 
     private fun finishActiveTour(completedOrSkipped: Boolean) {
-        removeTouchShield()
         removePopupMirrorAndRestore()
-        activeStepAllowFlags = emptyList()
         activeTour = null
         val maxShown = activeMaxShownStepIndex
         activeMaxShownStepIndex = -1
@@ -435,42 +426,14 @@ class TourCoordinator @JvmOverloads constructor(
         }
     }
 
-    private fun installTouchShield(blockTouches: Boolean) {
-        removeTouchShield()
-        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-        val shield = View(activity).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnTouchListener { _, _ -> isClickable }
-            isClickable = blockTouches
-        }
-        contentRoot.addView(shield)
-        touchShieldView = shield
-    }
-
-    private fun updateTouchShieldBlocking(blockTouches: Boolean) {
-        touchShieldView?.isClickable = blockTouches
-    }
-
-    private fun removeTouchShield() {
-        val shield = touchShieldView ?: return
-        (shield.parent as? ViewGroup)?.removeView(shield)
-        touchShieldView = null
-    }
-
-    private fun resolveValidSteps(specs: List<TourStepSpec>): List<Pair<FocoraStep, Boolean>> {
+    private fun resolveValidSteps(specs: List<TourStepSpec>): List<FocoraStep> {
         val contentView = activity.findViewById<View>(android.R.id.content) ?: return emptyList()
-        val contentLocation = IntArray(2)
-        contentView.getLocationInWindow(contentLocation)
         val contentScreenLocation = IntArray(2)
         contentView.getLocationOnScreen(contentScreenLocation)
         val contentWidth = contentView.width
         val contentHeight = contentView.height
 
-        val valid = ArrayList<Pair<FocoraStep, Boolean>>(specs.size)
+        val valid = ArrayList<FocoraStep>(specs.size)
         for (spec in specs) {
             val stepBuilder = when (val target = spec.target) {
                 is TourTarget.ViewTarget -> {
@@ -482,14 +445,12 @@ class TourCoordinator @JvmOverloads constructor(
 
                 is TourTarget.WindowRectTarget -> {
                     val windowRect = target.rectProvider() ?: continue
-                    val relativeRect = convertWindowRectToContentRect(
-                        windowRect = windowRect,
-                        contentX = contentLocation[0],
-                        contentY = contentLocation[1],
-                        contentWidth = contentWidth,
-                        contentHeight = contentHeight
-                    ) ?: continue
-                    FocoraStep.Builder(relativeRect)
+                    if (windowRect.width() <= 0f || windowRect.height() <= 0f) {
+                        continue
+                    }
+                    // Focora 1.1.0 subtracts overlayLocation[0..1] by default (targetInOverlaySpace = false).
+                    FocoraStep.Builder(windowRect)
+                        .targetInOverlaySpace(false)
                 }
 
                 is TourTarget.ScreenRectTarget -> {
@@ -501,7 +462,9 @@ class TourCoordinator @JvmOverloads constructor(
                         contentWidth = contentWidth,
                         contentHeight = contentHeight
                     ) ?: continue
+                    // Already converted into overlay-relative coordinates, so prevent double subtraction.
                     FocoraStep.Builder(relativeRect)
+                        .targetInOverlaySpace(true)
                 }
             }
 
@@ -510,6 +473,7 @@ class TourCoordinator @JvmOverloads constructor(
                 .description(spec.description)
                 .shape(spec.shape)
                 .cornerRadius(spec.cornerRadiusDp)
+                .allowTargetTouch(spec.allowTargetClick)
                 .advanceOnTargetTap(spec.allowTargetClick && spec.advanceOnTargetTap)
 
             if (spec.allowTargetClick) {
@@ -518,7 +482,7 @@ class TourCoordinator @JvmOverloads constructor(
                 }
             }
             spec.customTooltipView?.let(stepBuilder::customTooltipView)
-            valid.add(stepBuilder.build() to spec.allowTargetClick)
+            valid.add(stepBuilder.build())
         }
         return valid
     }
@@ -537,12 +501,11 @@ class TourCoordinator @JvmOverloads constructor(
     }
 
     companion object {
-        private const val FOCORA_PREFS_NAME = "focora_discovery_prefs"
         private const val IME_POLL_INTERVAL_MS = 40L
         private const val IME_SETTLE_DELAY_MS = 60L
 
         /**
-         * Mirrors Focora `1.0.6`'s Smart Step Tracking check so callers can avoid dismissing
+         * Checks Focora's public Smart Step Tracking progress so callers can avoid dismissing
          * the soft keyboard when a returning release user already saw every step of [tourKey].
          */
         @JvmStatic
@@ -553,48 +516,14 @@ class TourCoordinator @JvmOverloads constructor(
             if (TourDebugConfig.isAlwaysShowEnabled(context)) {
                 return true
             }
-            val prefs = context.applicationContext
-                .getSharedPreferences(FOCORA_PREFS_NAME, Context.MODE_PRIVATE)
-            val seenSteps = prefs.getInt("${tourKey}_count", 0)
-            if (seenSteps > 0) {
-                return seenSteps < stepCount
-            }
-            return !prefs.getBoolean(tourKey, false)
-        }
-
-        /**
-         * Converts a window-space [RectF] into `android.R.id.content`-relative coordinates so
-         * Focora `1.0.6` virtual targets align properly under edge-to-edge system bar insets.
-         * Returns `null` when the rect is empty or lies completely outside the content bounds.
-         */
-        fun convertWindowRectToContentRect(
-            windowRect: RectF,
-            contentX: Int,
-            contentY: Int,
-            contentWidth: Int,
-            contentHeight: Int
-        ): RectF? {
-            if (windowRect.width() <= 0f || windowRect.height() <= 0f) {
-                return null
-            }
-            if (contentWidth <= 0 || contentHeight <= 0) {
-                return null
-            }
-            val left = windowRect.left - contentX
-            val top = windowRect.top - contentY
-            val right = windowRect.right - contentX
-            val bottom = windowRect.bottom - contentY
-
-            if (right <= 0f || bottom <= 0f || left >= contentWidth || top >= contentHeight) {
-                return null
-            }
-            return RectF(left, top, right, bottom)
+            return Focora.getSeenStepCount(context.applicationContext, tourKey) < stepCount
         }
 
         /**
          * Converts a screen-space [RectF] (`getLocationOnScreen` origin) into
          * `android.R.id.content`-relative coordinates so popup mirrors and spotlight rects share
          * the exact same origin across edge-to-edge insets and split-screen windows.
+         * Always pair the returned rect with `.targetInOverlaySpace(true)`.
          */
         fun convertScreenRectToContentRect(
             screenRect: RectF,
@@ -602,13 +531,23 @@ class TourCoordinator @JvmOverloads constructor(
             contentScreenY: Int,
             contentWidth: Int,
             contentHeight: Int
-        ): RectF? = convertWindowRectToContentRect(
-            windowRect = screenRect,
-            contentX = contentScreenX,
-            contentY = contentScreenY,
-            contentWidth = contentWidth,
-            contentHeight = contentHeight
-        )
+        ): RectF? {
+            if (screenRect.width() <= 0f || screenRect.height() <= 0f) {
+                return null
+            }
+            if (contentWidth <= 0 || contentHeight <= 0) {
+                return null
+            }
+            val left = screenRect.left - contentScreenX
+            val top = screenRect.top - contentScreenY
+            val right = screenRect.right - contentScreenX
+            val bottom = screenRect.bottom - contentScreenY
+
+            if (right <= 0f || bottom <= 0f || left >= contentWidth || top >= contentHeight) {
+                return null
+            }
+            return RectF(left, top, right, bottom)
+        }
 
         private fun isNightModeActive(activity: Activity): Boolean {
             val mask = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK

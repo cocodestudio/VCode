@@ -264,12 +264,13 @@ class PreviewActivity : BaseActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (::tourCoordinator.isInitialized && tourCoordinator.isShowing()) {
-            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN) {
+            if (super.dispatchKeyEvent(event)) {
                 return true
             }
             if (tourCoordinator.handleKeyEvent(event)) {
                 return true
             }
+            return event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN
         }
         return super.dispatchKeyEvent(event)
     }

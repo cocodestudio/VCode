@@ -51,6 +51,7 @@ import com.cocode.vcode.ide.ui.editor.helper.ServerNotificationHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
+import com.cocode.vcode.ide.ui.editor.viewer.TerminalViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
 import com.cocode.vcode.ide.ui.editor.viewer.WebPreviewViewer;
 import com.cocode.vcode.ide.ui.filetree.FileTreeFragment;
@@ -174,6 +175,11 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private Runnable cancelPendingSnippetImeWait = null;
     @Nullable
     private CodeEditText observedSnippetEditor = null;
+    private boolean terminalTourTriggered = false;
+    @Nullable
+    private Runnable pendingTerminalTourRunnable = null;
+    @Nullable
+    private Runnable cancelPendingTerminalImeWait = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -512,12 +518,14 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (tourCoordinator != null && tourCoordinator.isShowing()) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN) {
+            // Deliver Escape straight to Focora's overlay before KeybindingManager can intercept it.
+            if (super.dispatchKeyEvent(event)) {
                 return true;
             }
             if (tourCoordinator.handleKeyEvent(event)) {
                 return true;
             }
+            return event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN;
         }
         if (keyDispatcher != null && keyDispatcher.dispatchKeyEvent(event)) return true;
         return super.dispatchKeyEvent(event);
@@ -722,6 +730,12 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 bindLspToolbarTourListener();
                 bindSnippetTourListener();
                 scheduleBreadcrumbTour();
+                IFileViewer currentViewer = viewerCoordinator.getActiveViewer();
+                if (currentViewer instanceof TerminalViewer) {
+                    scheduleTerminalTour((TerminalViewer) currentViewer);
+                } else {
+                    cancelPendingTerminalTour();
+                }
             }
             viewerCoordinator.updateToolbarVisibility();
         });
@@ -1702,6 +1716,140 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         }
     }
 
+    private void scheduleTerminalTour(@NonNull TerminalViewer terminalViewer) {
+        if (terminalTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+            return;
+        }
+        cancelPendingTerminalTour();
+        pendingTerminalTourRunnable = () -> {
+            pendingTerminalTourRunnable = null;
+            if (terminalTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (binding == null || binding.progressEditorLoading.getVisibility() == View.VISIBLE) {
+                return;
+            }
+            if (!tabletPanePinned && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                return;
+            }
+            if (pendingEditorTourRunnable != null || tourCoordinator == null || tourCoordinator.isShowing()) {
+                return;
+            }
+            if (viewerCoordinator == null || viewerCoordinator.getActiveViewer() != terminalViewer) {
+                return;
+            }
+            if (!terminalViewer.isReadyForTour()) {
+                return;
+            }
+            List<TourStepSpec> precheckSteps = buildTerminalTourSteps(terminalViewer);
+            if (precheckSteps.isEmpty()) {
+                return;
+            }
+            // Pre-check before dismissing IME so returning release users keep their keyboard open.
+            if (!TourCoordinator.hasUnseenSteps(this, TourKeys.TERMINAL, precheckSteps.size())) {
+                terminalTourTriggered = true;
+                return;
+            }
+            cancelPendingTerminalImeWait = tourCoordinator.dismissImeAndRun(500L, () -> {
+                cancelPendingTerminalImeWait = null;
+                launchTerminalTourIfReady(terminalViewer);
+            });
+        };
+        binding.getRoot().postDelayed(pendingTerminalTourRunnable, 300L);
+    }
+
+    private void launchTerminalTourIfReady(@NonNull TerminalViewer expectedViewer) {
+        if (terminalTourTriggered || externalSingleFileMode || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (binding == null || binding.progressEditorLoading.getVisibility() == View.VISIBLE) {
+            return;
+        }
+        if (!tabletPanePinned && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            return;
+        }
+        if (pendingEditorTourRunnable != null || tourCoordinator == null || tourCoordinator.isShowing()) {
+            return;
+        }
+        if (viewerCoordinator == null || viewerCoordinator.getActiveViewer() != expectedViewer) {
+            return;
+        }
+        if (!expectedViewer.isReadyForTour()) {
+            return;
+        }
+        List<TourStepSpec> steps = buildTerminalTourSteps(expectedViewer);
+        if (steps.isEmpty()) {
+            return;
+        }
+        boolean started = tourCoordinator.tryStartTour(
+                TourKeys.TERMINAL,
+                steps,
+                true,
+                false,
+                externalSingleFileMode,
+                null,
+                () -> {
+                    if (!isFinishing() && !isDestroyed()
+                            && viewerCoordinator != null
+                            && viewerCoordinator.getActiveViewer() == expectedViewer) {
+                        expectedViewer.requestTerminalFocus();
+                    }
+                    return Unit.INSTANCE;
+                }
+        );
+        if (started) {
+            terminalTourTriggered = true;
+        }
+    }
+
+    private List<TourStepSpec> buildTerminalTourSteps(@NonNull TerminalViewer terminalViewer) {
+        List<TourStepSpec> steps = new ArrayList<>(3);
+        View keyBar = terminalViewer.getKeyBarView();
+        if (keyBar != null && keyBar.getVisibility() == View.VISIBLE
+                && keyBar.getWidth() > 0 && keyBar.getHeight() > 0) {
+            steps.add(TourStepSpec.forView(
+                    keyBar,
+                    getString(R.string.vcode_tour_terminal_keys_title),
+                    getString(R.string.vcode_tour_terminal_keys_desc),
+                    FocoraShape.ROUNDED_RECT,
+                    10f
+            ));
+        }
+        View clearBtn = terminalViewer.getClearButtonView();
+        if (clearBtn != null && clearBtn.getVisibility() == View.VISIBLE
+                && clearBtn.getWidth() > 0 && clearBtn.getHeight() > 0) {
+            steps.add(TourStepSpec.forView(
+                    clearBtn,
+                    getString(R.string.vcode_tour_terminal_clear_title),
+                    getString(R.string.vcode_tour_terminal_clear_desc),
+                    FocoraShape.CIRCLE
+            ));
+        }
+        View restartBtn = terminalViewer.getRestartButtonView();
+        if (restartBtn != null && restartBtn.getVisibility() == View.VISIBLE
+                && restartBtn.getWidth() > 0 && restartBtn.getHeight() > 0) {
+            steps.add(TourStepSpec.forView(
+                    restartBtn,
+                    getString(R.string.vcode_tour_terminal_restart_title),
+                    getString(R.string.vcode_tour_terminal_restart_desc),
+                    FocoraShape.CIRCLE
+            ));
+        }
+        return steps;
+    }
+
+    private void cancelPendingTerminalTour() {
+        if (pendingTerminalTourRunnable != null && binding != null) {
+            binding.getRoot().removeCallbacks(pendingTerminalTourRunnable);
+            pendingTerminalTourRunnable = null;
+        }
+        if (cancelPendingTerminalImeWait != null) {
+            Runnable cancel = cancelPendingTerminalImeWait;
+            cancelPendingTerminalImeWait = null;
+            cancel.run();
+        }
+    }
+
     public TourCoordinator getTourCoordinator() {
         return tourCoordinator;
     }
@@ -1709,6 +1857,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        cancelPendingTerminalTour();
         cancelPendingSnippetTour();
         cancelPendingLspToolbarTour();
         cancelPendingSelectionMoreTour();
@@ -1842,6 +1991,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     protected void onDestroy() {
+        cancelPendingTerminalTour();
         detachSnippetTourListener();
         detachLspToolbarTourListener();
         detachSelectionToolbarTourListener();

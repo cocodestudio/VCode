@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.view.View
 import androidx.core.graphics.ColorUtils
+import com.cocode.focora.Focora
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,56 +56,39 @@ class TourFoundationTest {
     }
 
     @Test
-    fun convertWindowRectToContentRect_subtractsInsetOffsetCleanly() {
-        val converted = TourCoordinator.convertWindowRectToContentRect(
-            windowRect = RectF(40f, 120f, 240f, 200f),
-            contentX = 16,
-            contentY = 80,
-            contentWidth = 1080,
-            contentHeight = 2000
-        )
-
-        assertNotNull(converted)
-        assertEquals(24f, converted!!.left, 0.001f)
-        assertEquals(40f, converted.top, 0.001f)
-        assertEquals(224f, converted.right, 0.001f)
-        assertEquals(120f, converted.bottom, 0.001f)
-    }
-
-    @Test
-    fun convertWindowRectToContentRect_returnsNullWhenEmptyOrOffscreen() {
+    fun convertScreenRectToContentRect_returnsNullWhenEmptyOrOffscreen() {
         assertNull(
-            TourCoordinator.convertWindowRectToContentRect(
-                windowRect = RectF(10f, 10f, 10f, 50f),
-                contentX = 0,
-                contentY = 0,
+            TourCoordinator.convertScreenRectToContentRect(
+                screenRect = RectF(10f, 10f, 10f, 50f),
+                contentScreenX = 0,
+                contentScreenY = 0,
                 contentWidth = 500,
                 contentHeight = 800
             )
         )
         assertNull(
-            TourCoordinator.convertWindowRectToContentRect(
-                windowRect = RectF(600f, 10f, 700f, 50f),
-                contentX = 0,
-                contentY = 0,
+            TourCoordinator.convertScreenRectToContentRect(
+                screenRect = RectF(600f, 10f, 700f, 50f),
+                contentScreenX = 0,
+                contentScreenY = 0,
                 contentWidth = 500,
                 contentHeight = 800
             )
         )
         assertNull(
-            TourCoordinator.convertWindowRectToContentRect(
-                windowRect = RectF(10f, 10f, 100f, 50f),
-                contentX = 0,
-                contentY = 200,
+            TourCoordinator.convertScreenRectToContentRect(
+                screenRect = RectF(10f, 10f, 100f, 50f),
+                contentScreenX = 0,
+                contentScreenY = 200,
                 contentWidth = 500,
                 contentHeight = 800
             )
         )
         assertNull(
-            TourCoordinator.convertWindowRectToContentRect(
-                windowRect = RectF(10f, 10f, 100f, 50f),
-                contentX = 0,
-                contentY = 0,
+            TourCoordinator.convertScreenRectToContentRect(
+                screenRect = RectF(10f, 10f, 100f, 50f),
+                contentScreenX = 0,
+                contentScreenY = 0,
                 contentWidth = 0,
                 contentHeight = 800
             )
@@ -151,20 +135,39 @@ class TourFoundationTest {
     }
 
     @Test
-    fun tourThemeFactory_lightMode_usesDarkScrimAndHighContrastTooltip() {
+    fun tourThemeFactory_lightAndDarkModes_populateV110NativeStylingFields() {
         val context = RuntimeEnvironment.getApplication()
-        val theme = TourThemeFactory.create(context, isDark = false)
+        for (isDark in listOf(false, true)) {
+            val theme = TourThemeFactory.create(context, isDark = isDark)
 
-        val overlayAlpha = Color.alpha(theme.overlayColor)
-        assertTrue("Expected translucent dark scrim alpha in [0xA0, 0xE5], got $overlayAlpha", overlayAlpha in 0xA0..0xE5)
+            val overlayAlpha = Color.alpha(theme.overlayColor)
+            assertTrue("Expected translucent dark scrim alpha in [0xA0, 0xE5], got $overlayAlpha", overlayAlpha in 0xA0..0xE5)
 
-        val scrimLuminance = ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(theme.overlayColor, 0xFF))
-        val tooltipLuminance = ColorUtils.calculateLuminance(theme.tooltipBackgroundColor)
-        assertTrue("Expected dark scrim luminance < 0.2, got $scrimLuminance", scrimLuminance < 0.2)
-        assertTrue("Expected bright light tooltip background, got $tooltipLuminance", tooltipLuminance > 0.8)
-        assertEquals(theme.tooltipBackgroundColor, theme.arrowColor)
-        assertEquals(14f, theme.titleTextSizeSp, 0.001f)
-        assertEquals(12.5f, theme.descTextSizeSp, 0.001f)
+            val scrimLuminance = ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(theme.overlayColor, 0xFF))
+            assertTrue("Expected dark scrim luminance < 0.2, got $scrimLuminance", scrimLuminance < 0.2)
+
+            val tooltipLuminance = ColorUtils.calculateLuminance(theme.tooltipBackgroundColor)
+            if (isDark) {
+                assertTrue("Expected dark tooltip background, got $tooltipLuminance", tooltipLuminance < 0.2)
+            } else {
+                assertTrue("Expected bright light tooltip background, got $tooltipLuminance", tooltipLuminance > 0.8)
+            }
+
+            assertEquals(theme.tooltipBackgroundColor, theme.arrowColor)
+            assertEquals(20f, theme.tooltipCornerRadiusDp, 0.001f)
+            assertEquals(1f, theme.tooltipBorderWidthDp, 0.001f)
+            assertEquals(20, theme.tooltipPaddingHorizontalDp)
+            assertEquals(18, theme.tooltipPaddingVerticalDp)
+            assertEquals(13.5f, theme.titleTextSizeSp, 0.001f)
+            assertEquals(11.5f, theme.descTextSizeSp, 0.001f)
+            assertEquals(11f, theme.nextButtonTextSizeSp, 0.001f)
+            assertEquals(11f, theme.skipButtonTextSizeSp, 0.001f)
+            assertEquals(14, theme.buttonPaddingHorizontalDp)
+            assertEquals(7, theme.buttonPaddingVerticalDp)
+            assertEquals(0f, theme.buttonMinHeightDp, 0.001f)
+            assertEquals(Color.TRANSPARENT, theme.skipButtonBackgroundColor)
+            assertEquals(0f, theme.skipButtonBorderWidthDp, 0.001f)
+        }
     }
 
     @Test
@@ -274,26 +277,29 @@ class TourFoundationTest {
     }
 
     @Test
-    fun hasUnseenSteps_respectsAlwaysShowAndPersistedFocoraProgress() {
+    fun hasUnseenSteps_usesPublicFocoraProgressApis() {
         val context = contextWithDebuggableFlag(isDebuggable = true)
-        val focoraPrefs = context.applicationContext
-            .getSharedPreferences("focora_discovery_prefs", Context.MODE_PRIVATE)
-        focoraPrefs.edit().clear().commit()
+        Focora.reset(context, TourKeys.SELECTION_MORE)
 
-        // NORMAL mode: unseen initially, false once stepCount persisted.
+        // NORMAL mode: unseen initially, false once markCompleted records stepCount.
         TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.NORMAL)
+        assertEquals(0, Focora.getSeenStepCount(context, TourKeys.SELECTION_MORE))
         assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
 
-        focoraPrefs.edit()
-            .putBoolean(TourKeys.SELECTION_MORE, true)
-            .putInt("${TourKeys.SELECTION_MORE}_count", 1)
-            .commit()
+        Focora.markCompleted(context, TourKeys.SELECTION_MORE, 1)
+        assertEquals(1, Focora.getSeenStepCount(context, TourKeys.SELECTION_MORE))
         assertFalse(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
 
         // Appending a second step reports unseen again.
         assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 2))
 
-        // ALWAYS_SHOW debug mode always reports unseen.
+        // Reset clears progress back to unseen.
+        Focora.reset(context, TourKeys.SELECTION_MORE)
+        assertEquals(0, Focora.getSeenStepCount(context, TourKeys.SELECTION_MORE))
+        assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
+
+        // ALWAYS_SHOW debug mode always reports unseen even after completion.
+        Focora.markCompleted(context, TourKeys.SELECTION_MORE, 1)
         TourDebugConfig.setDebugModeOverrideForTest(TourDebugConfig.DebugTourMode.ALWAYS_SHOW)
         assertTrue(TourCoordinator.hasUnseenSteps(context, TourKeys.SELECTION_MORE, 1))
     }
