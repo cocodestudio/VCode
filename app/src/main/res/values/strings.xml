@@ -732,6 +732,12 @@
     <string name="vcode_tour_snippet_tab_title">Jump Between Snippet Stops</string>
     <string name="vcode_tour_snippet_tab_on_desc">Tap Tab on the Quick Symbol Bar to jump straight to the next placeholder in this snippet.</string>
     <string name="vcode_tour_snippet_tab_off_desc">Use Tab to jump to the next snippet placeholder. Turn on Quick Symbol Bar in Settings for a one-tap Tab key.</string>
+    <string name="vcode_tour_preview_viewport_title">Responsive Viewports</string>
+    <string name="vcode_tour_preview_viewport_desc">Switch between Full, Mobile, Tablet, and Desktop widths to test responsive layouts.</string>
+    <string name="vcode_tour_preview_console_title">DevTools Console</string>
+    <string name="vcode_tour_preview_console_desc">Inspect console logs, errors, and warnings, or run JavaScript expressions live.</string>
+    <string name="vcode_tour_preview_more_title">Preview Options</string>
+    <string name="vcode_tour_preview_more_desc">Hard reload, switch to desktop mode, clear cache, open in browser, or share the URL.</string>
 
     <!--    Empty State: File Tree-->
     <string name="vcode_empty_folder">No files yet</string>

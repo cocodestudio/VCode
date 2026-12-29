@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.ui.tour.ComposeTourAnchorRegistry
+import com.cocode.vcode.ide.ui.tour.tourAnchor
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 
@@ -56,6 +58,7 @@ fun PreviewToolbar(
     onClearCache: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onShareUrl: () -> Unit,
+    tourAnchorRegistry: ComposeTourAnchorRegistry? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = VCodeTheme.colors
@@ -153,7 +156,13 @@ fun PreviewToolbar(
                 )
             }
 
-            Box {
+            Box(
+                modifier = if (tourAnchorRegistry != null) {
+                    Modifier.tourAnchor(tourAnchorRegistry, "preview_more")
+                } else {
+                    Modifier
+                }
+            ) {
                 ToolbarIconButton(
                     iconRes = EditorUiR.drawable.ic_ellipsis_vertical,
                     contentDescription = stringResource(R.string.vcode_preview_more_options),

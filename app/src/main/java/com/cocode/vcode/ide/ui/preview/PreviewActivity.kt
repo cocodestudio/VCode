@@ -5,11 +5,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -47,11 +49,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.core.view.OneShotPreDrawListener
+import com.cocode.focora.FocoraShape
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.core.console.ConsoleLogEntry
 import com.cocode.vcode.ide.core.console.LiveConsoleManager
 import com.cocode.vcode.ide.data.repository.FileRepository
 import com.cocode.vcode.ide.ui.base.BaseActivity
+import com.cocode.vcode.ide.ui.tour.ComposeTourAnchorRegistry
+import com.cocode.vcode.ide.ui.tour.TourCoordinator
+import com.cocode.vcode.ide.ui.tour.TourKeys
+import com.cocode.vcode.ide.ui.tour.TourStepSpec
+import com.cocode.vcode.ide.ui.tour.TourTarget
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import org.json.JSONObject
 import java.io.File
@@ -101,6 +110,11 @@ class PreviewActivity : BaseActivity() {
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
 
+    private val tourAnchorRegistry = ComposeTourAnchorRegistry()
+    private lateinit var tourCoordinator: TourCoordinator
+    private var previewTourTriggered = false
+    private var pendingPreviewTourRunnable: Runnable? = null
+
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -114,6 +128,7 @@ class PreviewActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        tourCoordinator = TourCoordinator(this)
 
         projectPath = intent.getStringExtra(EXTRA_PROJECT_PATH)
         initialUrl = savedInstanceState?.getString(STATE_URL)
@@ -236,13 +251,97 @@ class PreviewActivity : BaseActivity() {
                         val deny = pendingPermissionDeny
                         clearPendingPermission()
                         deny?.invoke()
-                    }
+                    },
+                    tourAnchorRegistry = tourAnchorRegistry
                 )
             }
         }
 
         controller.loadUrl(initialUrl)
         ownedWebView = webView
+        schedulePreviewTour()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::tourCoordinator.isInitialized && tourCoordinator.isShowing()) {
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN) {
+                return true
+            }
+            if (tourCoordinator.handleKeyEvent(event)) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        cancelPendingPreviewTour()
+        if (::tourCoordinator.isInitialized) {
+            tourCoordinator.dismissActiveTour()
+        }
+    }
+
+    private fun schedulePreviewTour() {
+        val decorView = window?.decorView ?: return
+        OneShotPreDrawListener.add(decorView) {
+            if (previewTourTriggered || isFinishing || isDestroyed) {
+                return@add
+            }
+            cancelPendingPreviewTour()
+            val runnable = Runnable {
+                pendingPreviewTourRunnable = null
+                if (previewTourTriggered || isFinishing || isDestroyed) {
+                    return@Runnable
+                }
+                if (!::tourCoordinator.isInitialized || tourCoordinator.isShowing()) {
+                    return@Runnable
+                }
+                if (fullscreenCustomView != null
+                    || uiState.pendingJsDialog != null
+                    || pendingPermissionDescription != null
+                    || uiState.isConsoleOpen
+                ) {
+                    return@Runnable
+                }
+                val steps = listOf(
+                    TourStepSpec(
+                        target = TourTarget.WindowRectTarget { tourAnchorRegistry.getWindowBounds("preview_viewport") },
+                        title = getString(R.string.vcode_tour_preview_viewport_title),
+                        description = getString(R.string.vcode_tour_preview_viewport_desc),
+                        shape = FocoraShape.PILL
+                    ),
+                    TourStepSpec(
+                        target = TourTarget.WindowRectTarget { tourAnchorRegistry.getWindowBounds("preview_console") },
+                        title = getString(R.string.vcode_tour_preview_console_title),
+                        description = getString(R.string.vcode_tour_preview_console_desc),
+                        shape = FocoraShape.CIRCLE
+                    ),
+                    TourStepSpec(
+                        target = TourTarget.WindowRectTarget { tourAnchorRegistry.getWindowBounds("preview_more") },
+                        title = getString(R.string.vcode_tour_preview_more_title),
+                        description = getString(R.string.vcode_tour_preview_more_desc),
+                        shape = FocoraShape.CIRCLE
+                    )
+                )
+                val started = tourCoordinator.tryStartTour(
+                    tourKey = TourKeys.PREVIEW,
+                    steps = steps,
+                    showNewStepsOnly = true,
+                    allowWhenImeVisible = false
+                )
+                if (started) {
+                    previewTourTriggered = true
+                }
+            }
+            pendingPreviewTourRunnable = runnable
+            mainHandler.postDelayed(runnable, 250L)
+        }
+    }
+
+    private fun cancelPendingPreviewTour() {
+        pendingPreviewTourRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingPreviewTourRunnable = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -266,6 +365,11 @@ class PreviewActivity : BaseActivity() {
 
     override fun onDestroy() {
         isActivityDestroyed = true
+        cancelPendingPreviewTour()
+        if (::tourCoordinator.isInitialized) {
+            tourCoordinator.dismissActiveTour()
+        }
+        tourAnchorRegistry.clear()
         mainHandler.removeCallbacks(flushLogsRunnable)
         flushScheduled.set(false)
         clearPendingJsDialog(cancel = true)
@@ -679,7 +783,8 @@ private fun PreviewScreen(
     onConfirmJsDialog: (String?) -> Unit,
     onCancelJsDialog: () -> Unit,
     onAllowPermission: () -> Unit,
-    onDenyPermission: () -> Unit
+    onDenyPermission: () -> Unit,
+    tourAnchorRegistry: ComposeTourAnchorRegistry? = null
 ) {
     val colors = VCodeTheme.colors
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
@@ -703,7 +808,8 @@ private fun PreviewScreen(
                 onToggleDesktopUa = onToggleDesktopUa,
                 onClearCache = onClearCache,
                 onOpenInBrowser = onOpenInBrowser,
-                onShareUrl = onShareUrl
+                onShareUrl = onShareUrl,
+                tourAnchorRegistry = tourAnchorRegistry
             )
 
             BoxWithConstraints(
@@ -723,6 +829,7 @@ private fun PreviewScreen(
                             onToggleConsole = onToggleConsole,
                             onRetry = onRetry,
                             onRecreateAfterCrash = onRecreateAfterCrash,
+                            tourAnchorRegistry = tourAnchorRegistry,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -756,6 +863,7 @@ private fun PreviewScreen(
                             onToggleConsole = onToggleConsole,
                             onRetry = onRetry,
                             onRecreateAfterCrash = onRecreateAfterCrash,
+                            tourAnchorRegistry = tourAnchorRegistry,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()

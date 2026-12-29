@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.ui.settings.components.VCodeOutlinedButton
+import com.cocode.vcode.ide.ui.tour.ComposeTourAnchorRegistry
+import com.cocode.vcode.ide.ui.tour.tourAnchor
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import kotlin.math.roundToInt
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
@@ -56,6 +58,7 @@ fun PreviewViewportFrame(
     onToggleConsole: () -> Unit,
     onRetry: () -> Unit,
     onRecreateAfterCrash: () -> Unit,
+    tourAnchorRegistry: ComposeTourAnchorRegistry? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = VCodeTheme.colors
@@ -181,6 +184,13 @@ fun PreviewViewportFrame(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 16.dp)
+                .then(
+                    if (tourAnchorRegistry != null) {
+                        Modifier.tourAnchor(tourAnchorRegistry, "preview_viewport")
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -227,6 +237,13 @@ fun PreviewViewportFrame(
             Box(
                 modifier = Modifier
                     .size(50.dp)
+                    .then(
+                        if (tourAnchorRegistry != null) {
+                            Modifier.tourAnchor(tourAnchorRegistry, "preview_console")
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clip(CircleShape)
                     .background(fabBg)
                     .border(1.dp, fabBorder, CircleShape)
@@ -307,6 +324,7 @@ private fun PreviewErrorOverlay(
     errorState: PreviewErrorState,
     onRetry: () -> Unit,
     onRecreateAfterCrash: () -> Unit,
+    tourAnchorRegistry: ComposeTourAnchorRegistry? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = VCodeTheme.colors
